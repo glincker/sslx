@@ -253,17 +253,14 @@ fn parse_der_extension(e: &X509Extension) -> Option<(String, Vec<(String, String
                     "Key cert sign".to_string(),
                     key_usage.key_cert_sign().to_string(),
                 ),
-                (
-                    "CRL sign".to_string(),
-                    key_usage.key_encipherment().to_string(),
-                ),
+                ("CRL sign".to_string(), key_usage.crl_sign().to_string()),
                 (
                     "Encipher only".to_string(),
-                    key_usage.key_encipherment().to_string(),
+                    key_usage.encipher_only().to_string(),
                 ),
                 (
                     "Decipher only".to_string(),
-                    key_usage.key_encipherment().to_string(),
+                    key_usage.decipher_only().to_string(),
                 ),
             ]
             .to_vec(),
@@ -342,7 +339,7 @@ fn parse_der_extension(e: &X509Extension) -> Option<(String, Vec<(String, String
                         format_subtrees(&constraints_name.permitted_subtrees),
                     ),
                     (
-                        "Permitted subtrees".to_string(),
+                        "Excluded subtrees".to_string(),
                         format_subtrees(&constraints_name.excluded_subtrees),
                     ),
                 ]
@@ -360,11 +357,11 @@ fn parse_der_extension(e: &X509Extension) -> Option<(String, Vec<(String, String
                 [
                     (
                         "Require explicit policy".to_string(),
-                        format_constraint(&constraints_policy.inhibit_policy_mapping),
+                        format_constraint(&constraints_policy.require_explicit_policy),
                     ),
                     (
                         "Inhibit policy mapping".to_string(),
-                        format_constraint(&constraints_policy.require_explicit_policy),
+                        format_constraint(&constraints_policy.inhibit_policy_mapping),
                     ),
                 ]
                 .to_vec(),
@@ -531,11 +528,11 @@ fn parse_der_extension(e: &X509Extension) -> Option<(String, Vec<(String, String
                     ),
                     (
                         "Indirect CRL".to_string(),
-                        issuing_dist_point.only_contains_user_certs.to_string(),
+                        issuing_dist_point.indirect_crl.to_string(),
                     ),
                     (
                         "Only contains attribute certs".to_string(),
-                        issuing_dist_point.only_contains_ca_certs.to_string(),
+                        issuing_dist_point.only_contains_attribute_certs.to_string(),
                     ),
                 ]
                 .to_vec(),
@@ -881,5 +878,38 @@ mod tests {
         let result = base64_decode_str("  aGVsbG8=  ");
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), b"hello");
+    }
+
+    // ── verbose extensions ───────────────────────────────────────────────────
+
+    #[test]
+    fn test_verbose_key_usage_and_name_constraints() {
+        use rcgen::{CertificateParams, GeneralSubtree, KeyPair, KeyUsagePurpose, NameConstraints};
+
+        let mut params = CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        params.name_constraints = Some(NameConstraints {
+            permitted_subtrees: vec![GeneralSubtree::DnsName("allowed.test".to_string())],
+            excluded_subtrees: vec![GeneralSubtree::DnsName("denied.test".to_string())],
+        });
+        let key = KeyPair::generate().unwrap();
+        let cert = params.self_signed(&key).unwrap();
+
+        let parsed = verbose_parse_der_cert(cert.der()).unwrap();
+        let field = |ext: &str, name: &str| {
+            parsed.extensions[ext]
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| panic!("missing field {}", name))
+        };
+
+        assert_eq!(field("Key usage", "Key encipherment"), "false");
+        assert_eq!(field("Key usage", "CRL sign"), "true");
+        assert_eq!(field("Key usage", "Encipher only"), "false");
+        assert_eq!(field("Key usage", "Decipher only"), "false");
+        assert!(field("Name constraints", "Permitted subtrees").contains("allowed.test"));
+        assert!(field("Name constraints", "Excluded subtrees").contains("denied.test"));
     }
 }
