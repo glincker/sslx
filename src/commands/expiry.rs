@@ -1,12 +1,12 @@
 use anyhow::Result;
 
-use crate::cert::tls;
+use crate::cert::tls::{self, TlsOptions};
 use crate::error::{ErrorCode, ErrorReport};
 use crate::output::json::Versioned;
 use crate::output::util::parse_host_port;
 use crate::output::{box_chars, colors};
 
-pub fn run(hosts: &[String], json: bool, no_color: bool) -> Result<i32> {
+pub fn run(hosts: &[String], options: &TlsOptions, json: bool, no_color: bool) -> Result<i32> {
     let use_color = !no_color && !json && colors::should_color();
 
     let mut results: Vec<HostExpiry> = Vec::new();
@@ -15,11 +15,19 @@ pub fn run(hosts: &[String], json: bool, no_color: bool) -> Result<i32> {
     for host_input in hosts {
         let (host, port) = parse_host_port(host_input);
 
-        match tls::connect(&host, port, None, None, 10, true) {
+        match tls::connect_with(&host, port, None, None, 10, true, options) {
             Ok(info) => {
                 if let Some(leaf) = info.peer_certs.first() {
                     let days = leaf.days_remaining();
-                    let status = if leaf.is_expired() {
+                    // --ca asks for a trust check too. Expiry keeps priority over it
+                    let untrusted = info
+                        .trust_error
+                        .as_ref()
+                        .filter(|_| options.custom_ca() && !leaf.is_expired());
+                    let status = if untrusted.is_some() {
+                        any_critical = true;
+                        ExpiryStatus::Error
+                    } else if leaf.is_expired() {
                         any_critical = true;
                         ExpiryStatus::Expired
                     } else if days <= 7 {
@@ -36,8 +44,11 @@ pub fn run(hosts: &[String], json: bool, no_color: bool) -> Result<i32> {
                         expires: leaf.not_after.format("%Y-%m-%d"),
                         days,
                         status,
-                        error: None,
-                        failure: None,
+                        error: untrusted.cloned(),
+                        failure: untrusted.map(|_| {
+                            let code = ErrorCode::CertificateUntrusted;
+                            (code, "Check the --ca bundle.".to_string())
+                        }),
                     });
                 }
             }

@@ -1,10 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Security: when the chain is not enforced (`--insecure`, `grade`, `expiry`), the server must still prove it holds the key of the certificate it presents. Handshake signatures were accepted unchecked before
 - IPv6 addresses now parse correctly: `::1`, `[::1]` and `[::1]:443` work with host commands
-- Added STARTTLS upgrade support for SMTP, IMAP, POP3 and Postgres in the library code (not yet exposed in the CLI)
+- `connect`, `grade` and `expiry` take `--starttls smtp|imap|pop3|postgres`, tunable with `SSLX_STARTTLS_MAX_LINE` and `SSLX_STARTTLS_MAX_LINES`
+- `connect`, `grade` and `expiry` take `--ca <file>` to trust a private CA instead of the public roots. `connect` and `grade` take `--cert` and `--key` for mutual TLS
 - `extract` and `convert` read OpenSSL 3 default PKCS12 files as well as legacy ones, and verify the MAC
-- Added a JSON policy rules engine for CI checks in the library code (not yet exposed in the CLI)
+- New `check <files> --policy <file>` tests certificate files against a JSON policy, exit code 1 on violations
+- New `scan <hosts> [--from file] [--policy file]` checks many hosts in parallel (`--concurrency` or `SSLX_SCAN_CONCURRENCY`, default 8), exit code 1 if any host is not ok
+- New `explain [code]` describes error and policy codes, and `schema [command]` describes commands, flags and JSON output shapes
 - RSA key size is now read from the modulus, so weak keys are no longer reported as larger than they are
 - Every `--json` output carries `schema_version`, with JSON Schemas published in `schema/v1`
 - Under `--json`, failures print `{schema_version, error: {code, message, hint}}` on stdout instead of text on stderr, including command line usage errors. Exit codes are unchanged

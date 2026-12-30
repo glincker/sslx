@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use crate::cert::tls;
+use crate::cert::tls::{self, TlsOptions};
 use crate::output::colors;
 use crate::output::json::{JsonCert, JsonCertOutput, JsonConnectionOutput};
 use crate::output::terminal;
@@ -12,18 +12,20 @@ pub struct ConnectOptions<'a> {
     pub alpn: Option<&'a [String]>,
     pub timeout: u64,
     pub insecure: bool,
+    pub tls: &'a TlsOptions,
     pub json: bool,
     pub no_color: bool,
 }
 
 pub fn run(opts: ConnectOptions<'_>) -> Result<i32> {
-    let info = tls::connect(
+    let info = tls::connect_with(
         opts.host,
         opts.port,
         opts.sni,
         opts.alpn,
         opts.timeout,
         opts.insecure,
+        opts.tls,
     )?;
     let use_color = !opts.no_color && !opts.json && colors::should_color();
 

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/check.schema.json",
+  "title": "sslx check --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "policy",
+    "passed",
+    "results"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "policy": {
+      "type": "string"
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "certificates",
+          "passed",
+          "violations"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "certificates": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "message",
+                "hint",
+                "cert_index",
+                "subject"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "no_certificates",
+                    "min_days_remaining",
+                    "key_type_not_allowed",
+                    "key_too_small",
+                    "self_signed",
+                    "san_missing",
+                    "validity_too_long"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "hint": {
+                  "type": "string"
+                },
+                "cert_index": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "subject": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

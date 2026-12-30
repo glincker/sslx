@@ -119,6 +119,29 @@ Connection to example.com:443
   ╰────────────────────────────────────────────────╯
 ```
 
+## Private CAs, mutual TLS and STARTTLS
+
+```bash
+sslx connect internal.example:443 --ca ca.pem                            # trust only this CA
+sslx connect internal.example:443 --cert client.pem --key client.key     # mutual TLS
+sslx grade mail.example.com:587 --starttls smtp                          # smtp, imap, pop3, postgres
+sslx expiry db.example.com:5432 --starttls postgres --ca ca.pem
+```
+
+`--ca` replaces the public roots, it does not add to them. With `--starttls`, give the port as `host:port`. `SSLX_STARTTLS_MAX_LINE` (default 4096) and `SSLX_STARTTLS_MAX_LINES` (default 256) bound what the server may send before TLS starts.
+
+## Policy checks and scanning
+
+```bash
+sslx check server.pem --policy policy.json              # exit 1 on any violation
+sslx scan example.com api.example.com --policy policy.json
+sslx scan --from hosts.txt --concurrency 16 --json      # one host per line, # comments
+sslx explain certificate_untrusted                      # omit the code to list all
+sslx schema check                                       # flags and JSON shape
+```
+
+See [docs/integrations.md](docs/integrations.md#policy-files) for the policy format. `SSLX_SCAN_CONCURRENCY` sets the default parallelism (8).
+
 ## Generate certs
 
 Self-signed cert for local dev in one command:
@@ -240,7 +263,7 @@ See [schema/README.md](schema/README.md) for every error code.
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | cert expired or expiring |
+| 1 | cert expired or expiring, a `check` violation, or a `scan` host that is not ok |
 | 2 | invalid command line arguments |
 | 3 | chain untrusted |
 | 5 | `decode` could not identify the input |

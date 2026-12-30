@@ -1,11 +1,16 @@
+pub mod check;
 pub mod connect;
 pub mod convert;
 pub mod csr;
 pub mod decode;
 pub mod expiry;
+pub mod explain;
 pub mod extract;
 pub mod generate;
 pub mod grade;
 pub mod inspect;
 pub mod match_cmd;
+pub mod mcp;
+pub mod scan;
+pub mod schema;
 pub mod verify;

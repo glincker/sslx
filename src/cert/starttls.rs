@@ -12,7 +12,7 @@ const DEFAULT_MAX_LINES: usize = 256;
 /// Postgres SSLRequest: length 8, request code 80877103.
 const PG_SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Protocol {
     Smtp,
     Imap,

@@ -3,9 +3,10 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Output};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::thread;
 
+use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
 fn serve(handle: impl Fn(TcpStream) + Send + 'static) -> String {
@@ -111,4 +112,182 @@ fn test_non_tls_peer_fails() {
     let output = sslx(&["expiry", &addr, "--json"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(json(&output)[0]["status"], "Error");
+}
+
+#[test]
+fn test_insecure_still_checks_handshake_signature() {
+    // Shows one certificate but signs the handshake with a key that is not its own
+    let shown = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
+    let other = KeyPair::generate().unwrap().serialize_der();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let key = provider
+        .key_provider
+        .load_private_key(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(other)))
+        .unwrap();
+    let certified = rustls::sign::CertifiedKey::new(vec![shown.cert.der().clone()], key);
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(rustls::sign::SingleCertAndKey::from(certified)));
+    let config = Arc::new(config);
+    let addr = serve(move |mut tcp| {
+        let mut conn = rustls::ServerConnection::new(config.clone()).unwrap();
+        let _ = rustls::Stream::new(&mut conn, &mut tcp).read_to_end(&mut Vec::new());
+    });
+
+    let output = sslx(&["connect", &addr, "--insecure"]);
+    assert_eq!(output.status.code(), Some(10));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("BadSignature"));
+}
+
+/// A CA, a server certificate for 127.0.0.1 and a client certificate, written to one directory.
+struct Pki {
+    dir: tempfile::TempDir,
+    ca: rcgen::Certificate,
+    server: (rcgen::Certificate, KeyPair),
+}
+
+impl Pki {
+    fn new() -> Self {
+        let ca_key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(params, ca_key);
+        let leaf = |name: &str| {
+            let key = KeyPair::generate().unwrap();
+            let params = CertificateParams::new(vec![name.to_string()]).unwrap();
+            (params.signed_by(&key, &issuer).unwrap(), key)
+        };
+        let server = leaf("127.0.0.1");
+        let (client, client_key) = leaf("client");
+
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, data: String| std::fs::write(dir.path().join(name), data).unwrap();
+        write("ca.pem", ca.pem());
+        write("client.pem", client.pem());
+        write("client.key", client_key.serialize_pem());
+        Pki { dir, ca, server }
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.dir.path().join(name).to_str().unwrap().to_string()
+    }
+
+    /// Serves TLS after `prelude`, and reports how many client certificates arrived.
+    fn serve(
+        &self,
+        client_auth: bool,
+        prelude: fn(&mut TcpStream),
+    ) -> (String, mpsc::Receiver<usize>) {
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .unwrap();
+        let builder = if client_auth {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(self.ca.der().clone()).unwrap();
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            )
+            .build()
+            .unwrap();
+            builder.with_client_cert_verifier(verifier)
+        } else {
+            builder.with_no_client_auth()
+        };
+        let key = PrivatePkcs8KeyDer::from(self.server.1.serialize_der());
+        let chain = vec![self.server.0.der().clone()];
+        let config = Arc::new(
+            builder
+                .with_single_cert(chain, PrivateKeyDer::Pkcs8(key))
+                .unwrap(),
+        );
+
+        let (sender, receiver) = mpsc::channel();
+        let addr = serve(move |mut tcp| {
+            prelude(&mut tcp);
+            let mut conn = rustls::ServerConnection::new(config.clone()).unwrap();
+            let _ = rustls::Stream::new(&mut conn, &mut tcp).read_to_end(&mut Vec::new());
+            let _ = sender.send(conn.peer_certificates().map_or(0, <[_]>::len));
+        });
+        (addr, receiver)
+    }
+}
+
+fn postgres_accepts(tcp: &mut TcpStream) {
+    tcp.read_exact(&mut [0; 8]).unwrap();
+    tcp.write_all(b"S").unwrap();
+}
+
+#[test]
+fn test_ca_replaces_public_roots() {
+    let pki = Pki::new();
+    let (addr, _clients) = pki.serve(false, |_| {});
+    let ca = pki.path("ca.pem");
+
+    assert_eq!(sslx(&["connect", &addr]).status.code(), Some(10));
+    assert_eq!(
+        sslx(&["connect", &addr, "--ca", &ca]).status.code(),
+        Some(0)
+    );
+    // Kept alive so its files are not removed
+    let other_pki = Pki::new();
+    let other = other_pki.path("ca.pem");
+    assert_eq!(
+        sslx(&["connect", &addr, "--ca", &other]).status.code(),
+        Some(10)
+    );
+
+    let report = json(&sslx(&["expiry", &addr, "--ca", &other, "--json"]));
+    assert_eq!(report[0]["error_code"], "certificate_untrusted");
+}
+
+#[test]
+fn test_ca_file_without_certificates_is_rejected() {
+    let pki = Pki::new();
+    let empty = pki.path("empty.pem");
+    std::fs::write(&empty, "").unwrap();
+    for ca in [empty, pki.path("client.key")] {
+        let output = sslx(&["connect", "127.0.0.1:1", "--ca", &ca, "--json"]);
+        assert_eq!(output.status.code(), Some(10));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("invalid_input"));
+    }
+}
+
+#[test]
+fn test_connect_sends_client_certificate() {
+    let pki = Pki::new();
+    let (addr, clients) = pki.serve(true, |_| {});
+    let output = sslx(&[
+        "connect",
+        &addr,
+        "--ca",
+        &pki.path("ca.pem"),
+        "--cert",
+        &pki.path("client.pem"),
+        "--key",
+        &pki.path("client.key"),
+    ]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(clients.recv().unwrap(), 1);
+}
+
+#[test]
+fn test_starttls_postgres() {
+    let pki = Pki::new();
+    let (addr, _clients) = pki.serve(false, postgres_accepts);
+    let ca = pki.path("ca.pem");
+    let output = sslx(&["connect", &addr, "--ca", &ca, "--starttls", "postgres"]);
+    assert_eq!(output.status.code(), Some(0));
+
+    let refusing = serve(|mut tcp| {
+        let _ = tcp.read_exact(&mut [0; 8]);
+        let _ = tcp.write_all(b"N");
+    });
+    let output = sslx(&["connect", &refusing, "--starttls", "postgres"]);
+    assert_eq!(output.status.code(), Some(10));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("refused TLS"));
 }

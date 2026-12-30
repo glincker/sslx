@@ -2,9 +2,7 @@ pub mod chain;
 pub mod hostport;
 pub mod parser;
 pub mod pkcs12;
-#[allow(dead_code)]
 pub mod policy;
-#[allow(dead_code)]
 pub mod starttls;
 pub mod tls;
 

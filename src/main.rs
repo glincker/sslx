@@ -1,6 +1,8 @@
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use std::process;
 
+use sslx::cert::starttls::Protocol;
+use sslx::cert::tls::TlsOptions;
 use sslx::error::{ErrorCode, ErrorReport};
 use sslx::output::util::parse_host_port;
 use sslx::{commands, output};
@@ -34,6 +36,23 @@ struct Cli {
     no_color: bool,
 }
 
+#[derive(Args)]
+struct ClientCert {
+    /// Client certificate chain for mutual TLS (PEM or DER)
+    #[arg(long, requires = "key")]
+    cert: Option<String>,
+
+    /// Private key for --cert (unencrypted PEM or DER)
+    #[arg(long, requires = "cert")]
+    key: Option<String>,
+}
+
+impl ClientCert {
+    fn paths(&self) -> Option<(&str, &str)> {
+        self.cert.as_deref().zip(self.key.as_deref())
+    }
+}
+
 #[derive(Subcommand)]
 enum Commands {
     /// Read and display certificate file details
@@ -62,6 +81,17 @@ enum Commands {
         /// Skip certificate verification (still shows issues)
         #[arg(long)]
         insecure: bool,
+
+        /// Trust only the CAs in this file, instead of the public roots
+        #[arg(long, conflicts_with = "insecure")]
+        ca: Option<String>,
+
+        #[command(flatten)]
+        client: ClientCert,
+
+        /// Upgrade a plaintext connection first (give the port as host:port)
+        #[arg(long, value_enum)]
+        starttls: Option<Protocol>,
     },
 
     /// Validate certificate against CA bundle
@@ -180,12 +210,31 @@ enum Commands {
     Grade {
         /// Hostname or host:port
         host: String,
+
+        /// Judge trust against the CAs in this file, instead of the public roots
+        #[arg(long)]
+        ca: Option<String>,
+
+        #[command(flatten)]
+        client: ClientCert,
+
+        /// Upgrade a plaintext connection first (give the port as host:port)
+        #[arg(long, value_enum)]
+        starttls: Option<Protocol>,
     },
 
     /// Check certificate expiry across multiple hosts
     Expiry {
         /// One or more hostnames (or host:port)
         hosts: Vec<String>,
+
+        /// Also fail hosts whose chain does not lead to a CA in this file
+        #[arg(long)]
+        ca: Option<String>,
+
+        /// Upgrade a plaintext connection first (give the port as host:port)
+        #[arg(long, value_enum)]
+        starttls: Option<Protocol>,
     },
 
     /// Generate shell completions
@@ -194,6 +243,50 @@ enum Commands {
         /// Shell type: bash, zsh, fish, powershell
         shell: clap_complete::Shell,
     },
+
+    /// Explain an error or finding code
+    Explain {
+        /// Code such as usage or dns_failed; omit to list all
+        code: Option<String>,
+    },
+
+    /// Describe commands, flags and JSON output shapes
+    Schema {
+        /// Limit to one command
+        command: Option<String>,
+    },
+
+    /// Check certificate files against a policy
+    Check {
+        /// Certificate files
+        #[arg(required = true)]
+        files: Vec<String>,
+
+        /// Policy file (JSON)
+        #[arg(long)]
+        policy: String,
+    },
+
+    /// Check many hosts in parallel
+    Scan {
+        /// Hosts or host:port
+        targets: Vec<String>,
+
+        /// File with one target per line
+        #[arg(long)]
+        from: Option<String>,
+
+        /// Parallel connections
+        #[arg(long)]
+        concurrency: Option<usize>,
+
+        /// Policy file (JSON) applied to each chain
+        #[arg(long)]
+        policy: Option<String>,
+    },
+
+    /// Run as an MCP server over stdio, for AI agents
+    Mcp,
 
     /// Generate man page
     #[command(hide = true)]
@@ -288,7 +381,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             alpn,
             timeout,
             insecure,
+            ca,
+            client,
+            starttls,
         } => {
+            let tls = TlsOptions::load(ca.as_deref(), client.paths(), starttls)?;
             let (host, port) = parse_host_port(&host);
             let alpn_protos: Option<Vec<String>> =
                 alpn.map(|a| a.split(',').map(|s| s.trim().to_string()).collect());
@@ -299,6 +396,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 alpn: alpn_protos.as_deref(),
                 timeout,
                 insecure,
+                tls: &tls,
                 json: cli.json,
                 no_color: cli.no_color,
             })
@@ -352,15 +450,49 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             force,
         } => commands::csr::run(&cn, &san, &key_type, &out, force, cli.json, cli.no_color),
         Commands::Decode { input } => commands::decode::run(&input, cli.json, cli.no_color),
-        Commands::Grade { host } => {
+        Commands::Grade {
+            host,
+            ca,
+            client,
+            starttls,
+        } => {
+            let tls = TlsOptions::load(ca.as_deref(), client.paths(), starttls)?;
             let (host, port) = parse_host_port(&host);
-            commands::grade::run(&host, port, cli.json, cli.no_color)
+            commands::grade::run(&host, port, &tls, cli.json, cli.no_color)
         }
-        Commands::Expiry { hosts } => commands::expiry::run(&hosts, cli.json, cli.no_color),
+        Commands::Expiry {
+            hosts,
+            ca,
+            starttls,
+        } => {
+            let tls = TlsOptions::load(ca.as_deref(), None, starttls)?;
+            commands::expiry::run(&hosts, &tls, cli.json, cli.no_color)
+        }
         Commands::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "sslx", &mut std::io::stdout());
             Ok(0)
         }
+        Commands::Explain { code } => {
+            commands::explain::run(code.as_deref(), cli.json, cli.no_color)
+        }
+        Commands::Schema { command } => commands::schema::run(command.as_deref(), cli.json),
+        Commands::Check { files, policy } => {
+            commands::check::run(&files, &policy, cli.json, cli.no_color)
+        }
+        Commands::Scan {
+            targets,
+            from,
+            concurrency,
+            policy,
+        } => commands::scan::run(
+            &targets,
+            from.as_deref(),
+            concurrency,
+            policy.as_deref(),
+            cli.json,
+            cli.no_color,
+        ),
+        Commands::Mcp => commands::mcp::run(),
         Commands::Manpage => {
             let cmd = Cli::command();
             let man = clap_mangen::Man::new(cmd);

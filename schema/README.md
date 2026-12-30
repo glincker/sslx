@@ -5,7 +5,9 @@ Every `--json` output carries `schema_version` (currently `1`). The JSON Schema 
 - New fields may be added within a version, so ignore fields you do not know.
 - Removing, renaming or retyping a field raises `schema_version`.
 - `expiry` prints an array, so each row carries `schema_version`. With no hosts the array is empty.
-- `completions` and `manpage` do not produce JSON.
+- `completions`, `manpage` and `mcp` do not produce this JSON.
+- `check` exits `1` when `passed` is false. `scan` exits `1` when any row has a `status` other than `ok` (`expired`, `untrusted`, `violations` or `error`). A failed row carries `error`, `error_code` and `hint`.
+- `explain` also lists policy violation codes.
 
 ## Failures
 

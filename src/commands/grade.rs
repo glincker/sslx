@@ -1,13 +1,13 @@
 use anyhow::Result;
 use std::net::IpAddr;
 
-use crate::cert::tls;
+use crate::cert::tls::{self, TlsOptions};
 use crate::output::{box_chars, colors};
 
-pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
+pub fn run(host: &str, port: u16, options: &TlsOptions, json: bool, no_color: bool) -> Result<i32> {
     let use_color = !no_color && !json && colors::should_color();
 
-    let info = tls::connect(host, port, None, None, 10, true)?;
+    let info = tls::connect_with(host, port, None, None, 10, true, options)?;
 
     let mut score = 100i32;
     let mut findings: Vec<Finding> = Vec::new();
@@ -190,8 +190,9 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
         score -= 100;
     }
 
-    // 7. ALPN
-    if info.alpn.as_deref() == Some("h2") {
+    // 7. ALPN, which mail and database protocols are not expected to negotiate
+    if options.starttls().is_some() {
+    } else if info.alpn.as_deref() == Some("h2") {
         findings.push(Finding {
             category: "ALPN",
             severity: Severity::Pass,
@@ -225,7 +226,11 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
         None if !info.peer_certs.is_empty() => findings.push(Finding {
             category: "Trust",
             severity: Severity::Pass,
-            detail: "Chains to a public root".into(),
+            detail: if options.custom_ca() {
+                "Chains to the --ca bundle".into()
+            } else {
+                "Chains to a public root".into()
+            },
         }),
         None => {}
     }
