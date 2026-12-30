@@ -19,8 +19,8 @@ macro_rules! schemas {
 
 /// Published `--json` output shapes, by command name.
 const SCHEMAS: &[(&str, &str)] = schemas!(
-    "check", "connect", "convert", "csr", "decode", "expiry", "explain", "extract", "generate",
-    "grade", "inspect", "match", "scan", "schema", "verify"
+    "asn1", "check", "connect", "convert", "csr", "decode", "doctor", "expiry", "explain",
+    "extract", "fetch", "generate", "grade", "inspect", "match", "scan", "schema", "verify"
 );
 
 struct Item {

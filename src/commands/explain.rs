@@ -44,6 +44,30 @@ const POLICY_CODES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Stage codes `doctor` reports that are not also error codes.
+const DOCTOR_CODES: &[(&str, &str, &str)] = &[
+    (
+        "hostname_mismatch",
+        "The host name is not in the certificate SANs",
+        "Reissue the certificate with the name as a SAN, or connect using a listed name.",
+    ),
+    (
+        "cert_expiring",
+        "A certificate expires within SSLX_DOCTOR_WARN_DAYS",
+        "Renew the certificate, deploy it and reload the server.",
+    ),
+    (
+        "weak_key",
+        "An RSA key is smaller than SSLX_DOCTOR_MIN_RSA_BITS",
+        "Generate a larger key, or ECDSA P-256, and reissue.",
+    ),
+    (
+        "unknown_key_type",
+        "The strength of the leaf key cannot be judged",
+        "Use an RSA, ECDSA or Ed25519 key.",
+    ),
+];
+
 struct Entry {
     code: &'static str,
     kind: &'static str,
@@ -64,7 +88,13 @@ fn entries() -> impl Iterator<Item = Entry> {
         description,
         hint,
     });
-    errors.chain(policy)
+    let doctor = DOCTOR_CODES.iter().map(|&(code, description, hint)| Entry {
+        code,
+        kind: "doctor",
+        description,
+        hint,
+    });
+    errors.chain(policy).chain(doctor)
 }
 
 pub fn run(code: Option<&str>, json: bool, no_color: bool) -> Result<i32> {

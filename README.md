@@ -123,6 +123,23 @@ Connection to example.com:443
 
 A GitHub Action, a Dockerfile and MCP client configuration are described in [docs/integrations.md](docs/integrations.md).
 
+## Diagnose a server
+
+```bash
+sslx doctor example.com          # dns, tcp, tls, trust, hostname, expiry, key, with fixes
+```
+
+`SSLX_DOCTOR_TIMEOUT_SECS` (10), `SSLX_DOCTOR_WARN_DAYS` (30) and `SSLX_DOCTOR_MIN_RSA_BITS` (2048) set the limits. Exit code 1 if any stage fails.
+
+## Fetch a chain and dump ASN.1
+
+```bash
+sslx fetch example.com --out chain.pem   # never overwrites; stdout without --out
+sslx asn1 chain.pem                      # DER tree of a PEM or DER file
+```
+
+`SSLX_FETCH_TIMEOUT` (10 seconds) bounds `fetch`. `SSLX_ASN1_MAX_BYTES` (1048576), `SSLX_ASN1_MAX_DEPTH` (32) and `SSLX_ASN1_MAX_NODES` (10000) bound `asn1`.
+
 ## Private CAs, mutual TLS and STARTTLS
 
 ```bash
@@ -140,6 +157,7 @@ sslx expiry db.example.com:5432 --starttls postgres --ca ca.pem
 sslx check server.pem --policy policy.json              # exit 1 on any violation
 sslx scan example.com api.example.com --policy policy.json
 sslx scan --from hosts.txt --concurrency 16 --json      # one host per line, # comments
+sslx check server.pem --policy policy.json --format sarif > sslx.sarif
 sslx explain certificate_untrusted                      # omit the code to list all
 sslx schema check                                       # flags and JSON shape
 ```
@@ -148,10 +166,12 @@ See [docs/integrations.md](docs/integrations.md#policy-files) for the policy for
 
 ## MCP server
 
-`sslx mcp` serves the Model Context Protocol over stdio, with read-only `inspect`, `verify`, `connect`, `grade` and `expiry` tools. See [docs/integrations.md](docs/integrations.md#mcp) for client setup.
+`sslx mcp` serves the Model Context Protocol over stdio, with read-only `inspect`, `verify`, `connect`, `grade`, `doctor` and `expiry` tools. See [docs/integrations.md](docs/integrations.md#mcp) for client setup.
 
 | Env var | Default | Limit |
 |---|---|---|
+| `SSLX_MCP_ROOT` | working directory | File arguments must resolve under it |
+| `SSLX_MCP_BLOCK_PRIVATE` | off | Also refuse loopback, private and other internal addresses |
 | `SSLX_MCP_TIMEOUT_SECS` | 30 | Time per tool call |
 | `SSLX_MCP_MAX_OUTPUT_BYTES` | 1048576 | Output of a tool call |
 | `SSLX_MCP_MAX_REQUEST_BYTES` | 1048576 | Size of one request |

@@ -9,6 +9,7 @@ use super::check::{load_policy, printable};
 use crate::cert::policy::{Policy, Violation};
 use crate::cert::tls;
 use crate::error::{Error, ErrorCode, ErrorReport};
+use crate::output::report::{self, Case, Finding, Format};
 use crate::output::util::parse_host_port;
 use crate::output::{box_chars, colors};
 
@@ -38,9 +39,11 @@ pub fn run(
     from: Option<&str>,
     concurrency: Option<usize>,
     policy: Option<&str>,
+    format: &str,
     json: bool,
     no_color: bool,
 ) -> Result<i32> {
+    let format = Format::parse(format, json)?;
     let mut all = targets.to_vec();
     if let Some(path) = from {
         let text = std::fs::read_to_string(path)
@@ -65,7 +68,14 @@ pub fn run(
     let rows = scan_all(&all, workers, rules.as_ref());
     let failed = rows.iter().filter(|r| r.status != "ok").count();
 
-    if json {
+    if format != Format::Text {
+        let out = match format {
+            Format::Sarif => report::sarif(&cases(&rows))?,
+            Format::Junit => report::junit("scan", &cases(&rows)),
+            _ => report::ndjson(&rows)?,
+        };
+        println!("{out}");
+    } else if json {
         crate::output::json::print(&json!({
             "total": rows.len(),
             "failed": failed,
@@ -170,6 +180,45 @@ fn scan_one(target: &str, policy: Option<&Policy>) -> Row {
         }
     }
     row
+}
+
+fn cases(rows: &[Row]) -> Vec<Case> {
+    rows.iter().map(case).collect()
+}
+
+fn case(row: &Row) -> Case {
+    let finding = |rule, message: String| Finding {
+        rule,
+        message,
+        hint: String::new(),
+        subject: row.subject.clone(),
+    };
+    let mut findings = Vec::new();
+    if let (Some(code), Some(message)) = (row.error_code, &row.error) {
+        findings.push(Finding {
+            hint: row.hint.clone().unwrap_or_default(),
+            ..finding(code.as_str(), message.clone())
+        });
+    }
+    if row.status == "expired" {
+        findings.push(finding("expired", "certificate has expired".to_string()));
+    }
+    if let Some(reason) = &row.trust_error {
+        findings.push(finding("untrusted", reason.clone()));
+    } else if row.status == "untrusted" {
+        findings.push(finding("untrusted", "no certificate received".to_string()));
+    }
+    findings.extend(row.violations.iter().map(|v| Finding {
+        rule: v.code,
+        message: v.message.clone(),
+        hint: v.hint.clone(),
+        subject: v.subject.clone(),
+    }));
+    Case {
+        target: row.target.clone(),
+        errored: row.status == "error",
+        findings,
+    }
 }
 
 fn print_text(rows: &[Row], failed: usize, color: bool) {

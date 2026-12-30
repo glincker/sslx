@@ -1,11 +1,14 @@
+pub mod asn1;
 pub mod check;
 pub mod connect;
 pub mod convert;
 pub mod csr;
 pub mod decode;
+pub mod doctor;
 pub mod expiry;
 pub mod explain;
 pub mod extract;
+pub mod fetch;
 pub mod generate;
 pub mod grade;
 pub mod inspect;

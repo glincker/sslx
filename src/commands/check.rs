@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use crate::cert::parser::parse_cert_file;
 use crate::cert::policy::{Policy, Violation};
 use crate::error::{Error, ErrorCode};
+use crate::output::report::{self, Case, Finding, Format};
 use crate::output::{box_chars, colors};
 
 /// Reads and parses a policy file, shared with `scan`.
@@ -23,7 +24,14 @@ pub(crate) fn printable(text: &str) -> String {
         .collect()
 }
 
-pub fn run(files: &[String], policy: &str, json: bool, no_color: bool) -> Result<i32> {
+pub fn run(
+    files: &[String],
+    policy: &str,
+    format: &str,
+    json: bool,
+    no_color: bool,
+) -> Result<i32> {
+    let format = Format::parse(format, json)?;
     let rules = load_policy(policy)?;
 
     // Each file is its own chain: first certificate is the leaf.
@@ -34,8 +42,8 @@ pub fn run(files: &[String], policy: &str, json: bool, no_color: bool) -> Result
     }
     let passed = results.iter().all(|(_, _, found)| found.is_empty());
 
-    if json {
-        let list: Vec<Value> = results
+    let entries = || -> Vec<Value> {
+        results
             .iter()
             .map(|(file, certificates, found)| {
                 json!({
@@ -45,7 +53,18 @@ pub fn run(files: &[String], policy: &str, json: bool, no_color: bool) -> Result
                     "violations": found,
                 })
             })
-            .collect();
+            .collect()
+    };
+
+    if format != Format::Text {
+        let out = match format {
+            Format::Sarif => report::sarif(&cases(&results))?,
+            Format::Junit => report::junit("check", &cases(&results)),
+            _ => report::ndjson(&entries())?,
+        };
+        println!("{out}");
+    } else if json {
+        let list = entries();
         crate::output::json::print(&json!({
             "policy": policy,
             "passed": passed,
@@ -79,4 +98,23 @@ pub fn run(files: &[String], policy: &str, json: bool, no_color: bool) -> Result
     }
 
     Ok(if passed { 0 } else { 1 })
+}
+
+fn cases(results: &[(&str, usize, Vec<Violation>)]) -> Vec<Case> {
+    results
+        .iter()
+        .map(|(file, _, found)| Case {
+            target: file.to_string(),
+            errored: false,
+            findings: found
+                .iter()
+                .map(|v| Finding {
+                    rule: v.code,
+                    message: v.message.clone(),
+                    hint: v.hint.clone(),
+                    subject: v.subject.clone(),
+                })
+                .collect(),
+        })
+        .collect()
 }

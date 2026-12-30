@@ -265,6 +265,10 @@ enum Commands {
         /// Policy file (JSON)
         #[arg(long)]
         policy: String,
+
+        /// Report format: text, sarif, junit or ndjson
+        #[arg(long, default_value = "text")]
+        format: String,
     },
 
     /// Check many hosts in parallel
@@ -283,10 +287,36 @@ enum Commands {
         /// Policy file (JSON) applied to each chain
         #[arg(long)]
         policy: Option<String>,
+
+        /// Report format: text, sarif, junit or ndjson
+        #[arg(long, default_value = "text")]
+        format: String,
     },
 
     /// Run as an MCP server over stdio, for AI agents
     Mcp,
+
+    /// Diagnose what is wrong with a host and how to fix it
+    Doctor {
+        /// Hostname or host:port
+        host: String,
+    },
+
+    /// Save the certificate chain a server presents
+    Fetch {
+        /// Hostname or host:port
+        host: String,
+
+        /// Output PEM file, stdout when omitted
+        #[arg(short, long)]
+        out: Option<String>,
+    },
+
+    /// Show the ASN.1 structure of a PEM or DER file
+    Asn1 {
+        /// Input file
+        file: String,
+    },
 
     /// Generate man page
     #[command(hide = true)]
@@ -476,23 +506,36 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             commands::explain::run(code.as_deref(), cli.json, cli.no_color)
         }
         Commands::Schema { command } => commands::schema::run(command.as_deref(), cli.json),
-        Commands::Check { files, policy } => {
-            commands::check::run(&files, &policy, cli.json, cli.no_color)
-        }
+        Commands::Check {
+            files,
+            policy,
+            format,
+        } => commands::check::run(&files, &policy, &format, cli.json, cli.no_color),
         Commands::Scan {
             targets,
             from,
             concurrency,
             policy,
+            format,
         } => commands::scan::run(
             &targets,
             from.as_deref(),
             concurrency,
             policy.as_deref(),
+            &format,
             cli.json,
             cli.no_color,
         ),
         Commands::Mcp => commands::mcp::run(),
+        Commands::Doctor { host } => {
+            let (host, port) = parse_host_port(&host);
+            commands::doctor::run(&host, port, cli.json, cli.no_color)
+        }
+        Commands::Fetch { host, out } => {
+            let (host, port) = parse_host_port(&host);
+            commands::fetch::run(&host, port, out.as_deref(), cli.json)
+        }
+        Commands::Asn1 { file } => commands::asn1::run(&file, cli.json),
         Commands::Manpage => {
             let cmd = Cli::command();
             let man = clap_mangen::Man::new(cmd);

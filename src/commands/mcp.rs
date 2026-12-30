@@ -2,12 +2,17 @@
 //! 2026-07-28 revision and clients that still open with `initialize`.
 
 use std::io::{self, BufRead, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
+
+use crate::cert::hostport;
 
 const MODERN_VERSION: &str = "2026-07-28";
 const LEGACY_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -26,6 +31,9 @@ struct Limits {
     max_file: u64,
     max_hosts: usize,
     max_arg: usize,
+    /// File arguments must resolve under this; `None` refuses them all.
+    root: Option<PathBuf>,
+    block_private: bool,
 }
 
 impl Limits {
@@ -37,6 +45,8 @@ impl Limits {
             max_file: env_or("SSLX_MCP_MAX_FILE_BYTES", 10 << 20),
             max_hosts: env_or("SSLX_MCP_MAX_HOSTS", 20) as usize,
             max_arg: env_or("SSLX_MCP_MAX_ARG_BYTES", 4096) as usize,
+            root: root_from_env(),
+            block_private: env_flag("SSLX_MCP_BLOCK_PRIVATE"),
         }
     }
 }
@@ -47,6 +57,22 @@ fn env_or(name: &str, default: u64) -> u64 {
         .and_then(|v| v.trim().parse().ok())
         .filter(|v| *v > 0)
         .unwrap_or(default)
+}
+
+/// A root that is set but unusable must not fall back to a wider one.
+fn root_from_env() -> Option<PathBuf> {
+    let root = std::env::var_os("SSLX_MCP_ROOT")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    root.canonicalize().ok().filter(|p| p.is_dir())
+}
+
+/// Any other value turns the restriction on, so a typo fails closed.
+fn env_flag(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|v| {
+        let v = v.to_string_lossy().trim().to_ascii_lowercase();
+        !matches!(v.as_str(), "" | "0" | "false" | "no" | "off")
+    })
 }
 
 pub fn run() -> Result<i32> {
@@ -241,6 +267,13 @@ fn tools() -> Value {
             true,
         ),
         tool(
+            "doctor",
+            "Diagnose what is wrong with a TLS server and how to fix it",
+            json!({"host": host()}),
+            json!(["host"]),
+            true,
+        ),
+        tool(
             "expiry",
             "Check certificate expiry for one or more hosts",
             json!({"hosts": {"type": "array", "items": host(), "minItems": 1}}),
@@ -255,7 +288,7 @@ fn call_tool(params: Option<&Value>, limits: &Limits) -> Result<Value, (i64, &'s
         .and_then(|p| p.get("name"))
         .and_then(Value::as_str)
         .ok_or((INVALID_PARAMS, "missing tool name"))?;
-    if !["inspect", "verify", "connect", "grade", "expiry"].contains(&name) {
+    if !["inspect", "verify", "connect", "grade", "doctor", "expiry"].contains(&name) {
         return Err((INVALID_PARAMS, "unknown tool"));
     }
     let empty = Map::new();
@@ -281,7 +314,7 @@ fn command_line(name: &str, args: &Map<String, Value>, limits: &Limits) -> Resul
         "inspect" => &["file"],
         "verify" => &["cert", "ca"],
         "connect" => &["host", "sni"],
-        "grade" => &["host"],
+        "grade" | "doctor" => &["host"],
         _ => &["hosts"],
     };
     if let Some(key) = args.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -310,9 +343,15 @@ fn command_line(name: &str, args: &Map<String, Value>, limits: &Limits) -> Resul
             if let Some(sni) = args.get("sni").filter(|v| !v.is_null()) {
                 argv.push(format!("--sni={}", checked("sni", sni, limits)?));
             }
-            argv.extend(["--".into(), required("host")?]);
+            let host = required("host")?;
+            check_targets(std::slice::from_ref(&host), limits)?;
+            argv.extend(["--".into(), host]);
         }
-        "grade" => argv.extend(["--".into(), required("host")?]),
+        "grade" | "doctor" => {
+            let host = required("host")?;
+            check_targets(std::slice::from_ref(&host), limits)?;
+            argv.extend(["--".into(), host]);
+        }
         _ => {
             let hosts = args
                 .get("hosts")
@@ -321,10 +360,13 @@ fn command_line(name: &str, args: &Map<String, Value>, limits: &Limits) -> Resul
             if hosts.is_empty() || hosts.len() > limits.max_hosts {
                 anyhow::bail!("hosts must hold 1 to {} entries", limits.max_hosts);
             }
+            let hosts = hosts
+                .iter()
+                .map(|host| checked("hosts", host, limits))
+                .collect::<Result<Vec<_>>>()?;
+            check_targets(&hosts, limits)?;
             argv.push("--".into());
-            for host in hosts {
-                argv.push(checked("hosts", host, limits)?);
-            }
+            argv.extend(hosts);
         }
     }
     Ok(argv)
@@ -346,13 +388,117 @@ fn checked(key: &str, value: &Value, limits: &Limits) -> Result<String> {
     Ok(text.to_string())
 }
 
+/// Returns the symlink-free path under the root, which is what the child opens.
 /// Devices and FIFOs would block or grow without bound in the child.
 fn regular_file(path: String, limits: &Limits) -> Result<String> {
-    let meta = std::fs::metadata(&path).with_context(|| format!("cannot read {path}"))?;
+    let root = limits
+        .root
+        .as_ref()
+        .context("SSLX_MCP_ROOT is not a readable directory")?;
+    // One message for missing and outside, so the model cannot probe for files.
+    let real = root
+        .join(&path)
+        .canonicalize()
+        .ok()
+        .filter(|real| real.starts_with(root))
+        .with_context(|| format!("cannot read {path} under the MCP root"))?;
+    let meta = std::fs::metadata(&real).with_context(|| format!("cannot read {path}"))?;
     if !meta.is_file() || meta.len() > limits.max_file {
         anyhow::bail!("{path} is not a regular file within the size limit");
     }
-    Ok(path)
+    real.into_os_string()
+        .into_string()
+        .map_err(|_| anyhow::anyhow!("{path} does not resolve to a UTF-8 path"))
+}
+
+/// Refuses targets that resolve to a blocked address, within one shared timeout.
+/// Gap: the child resolves the name again, so a hostile DNS server can answer
+/// differently there (rebinding). Only a check at dial time can close that.
+fn check_targets(targets: &[String], limits: &Limits) -> Result<()> {
+    let deadline = Instant::now() + limits.timeout;
+    for target in targets {
+        // Split exactly as the child does, so both look up the same name.
+        let (host, port) = hostport::split(target);
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            let found = (host.as_str(), port)
+                .to_socket_addrs()
+                .map(|addrs| addrs.map(|a| a.ip()).collect::<Vec<_>>());
+            // The receiver is gone only after a timeout, when nobody needs this.
+            let _ = send.send(found);
+        });
+        let addresses = receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()
+            .and_then(Result::ok)
+            .filter(|found| !found.is_empty())
+            .with_context(|| format!("DNS resolution failed for {target}"))?;
+        if let Some(ip) = addresses
+            .iter()
+            .find(|ip| blocked(**ip, limits.block_private))
+        {
+            anyhow::bail!("{target} resolves to the blocked address {ip}");
+        }
+    }
+    Ok(())
+}
+
+/// Link-local and cloud metadata always; internal ranges when asked.
+fn blocked(ip: IpAddr, block_private: bool) -> bool {
+    match ip {
+        IpAddr::V4(ip) => blocked_v4(ip, block_private),
+        IpAddr::V6(ip) => {
+            blocked_v6(ip, block_private)
+                || embedded_v4(ip).is_some_and(|v4| blocked_v4(v4, block_private))
+        }
+    }
+}
+
+fn blocked_v4(ip: Ipv4Addr, block_private: bool) -> bool {
+    // Metadata endpoints outside 169.254/16: Alibaba, Azure, Oracle classic.
+    const METADATA: [Ipv4Addr; 3] = [
+        Ipv4Addr::new(100, 100, 100, 200),
+        Ipv4Addr::new(168, 63, 129, 16),
+        Ipv4Addr::new(192, 0, 0, 192),
+    ];
+    let [a, b, ..] = ip.octets();
+    let internal = ip.is_private()
+        || ip.is_loopback()
+        || ip.is_multicast()
+        || a == 0
+        || a >= 240
+        || (a == 100 && (64..128).contains(&b))
+        || (a == 198 && (18..20).contains(&b));
+    ip.is_link_local() || METADATA.contains(&ip) || (block_private && internal)
+}
+
+fn blocked_v6(ip: Ipv6Addr, block_private: bool) -> bool {
+    // AWS instance metadata and pod identity, then Google.
+    const METADATA: [Ipv6Addr; 3] = [
+        Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254),
+        Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x23),
+        Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254),
+    ];
+    let first = ip.segments()[0];
+    let internal = ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || first & 0xfe00 == 0xfc00
+        || first & 0xffc0 == 0xfec0;
+    first & 0xffc0 == 0xfe80 || METADATA.contains(&ip) || (block_private && internal)
+}
+
+/// IPv4 carried in mapped, compatible, NAT64 and 6to4 addresses.
+fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    let o = ip.octets();
+    let tail = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
+    match ip.segments() {
+        [0, 0, 0, 0, 0, 0xffff, ..] | [0x64, 0xff9b, 0, 0, 0, 0, ..] => Some(tail),
+        // `::` and `::1` are IPv6 addresses of their own.
+        [0, 0, 0, 0, 0, 0, ..] if u32::from(tail) > 1 => Some(tail),
+        [0x2002, ..] => Some(Ipv4Addr::new(o[2], o[3], o[4], o[5])),
+        _ => None,
+    }
 }
 
 /// Runs this binary with no shell and no access to the protocol streams.
@@ -408,4 +554,38 @@ fn drain<R: Read + Send + 'static>(
         let extra = io::copy(&mut pipe, &mut io::sink()).unwrap_or(0);
         (kept, extra > 0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blocked;
+
+    #[test]
+    fn address_policy() {
+        // (address, blocked by default, blocked with private ranges off limits)
+        for (address, always, strict) in [
+            ("169.254.169.254", true, true),
+            ("100.100.100.200", true, true),
+            ("168.63.129.16", true, true),
+            ("fe80::1", true, true),
+            ("fd00:ec2::254", true, true),
+            ("::ffff:169.254.169.254", true, true),
+            ("64:ff9b::a9fe:a9fe", true, true),
+            ("2002:a9fe:a9fe::1", true, true),
+            ("127.0.0.1", false, true),
+            ("10.0.0.1", false, true),
+            ("100.64.0.1", false, true),
+            ("0.0.0.0", false, true),
+            ("::1", false, true),
+            ("::", false, true),
+            ("fd12::1", false, true),
+            ("::ffff:192.168.1.1", false, true),
+            ("93.184.216.34", false, false),
+            ("2606:4700::1111", false, false),
+        ] {
+            let ip = address.parse().unwrap();
+            assert_eq!(blocked(ip, false), always, "{address}");
+            assert_eq!(blocked(ip, true), strict, "{address}");
+        }
+    }
 }

@@ -1,6 +1,6 @@
 use anyhow::Result;
-use std::net::IpAddr;
 
+use crate::cert::hostport::hostname_matches;
 use crate::cert::tls::{self, TlsOptions};
 use crate::output::{box_chars, colors};
 
@@ -341,27 +341,6 @@ pub fn run(host: &str, port: u16, options: &TlsOptions, json: bool, no_color: bo
     } else {
         Ok(1)
     }
-}
-
-/// Match a SAN against a host name or IP address (RFC 6125 wildcard rules).
-fn hostname_matches(san: &str, host: &str) -> bool {
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return san.parse::<IpAddr>() == Ok(ip);
-    }
-
-    let san = san.strip_suffix('.').unwrap_or(san);
-    let host = host.strip_suffix('.').unwrap_or(host);
-    let Some(suffix) = san.strip_prefix("*.") else {
-        return san.eq_ignore_ascii_case(host);
-    };
-
-    // At least two labels, so *.com never matches
-    let labels = suffix.split('.');
-    if labels.clone().count() < 2 || labels.clone().any(str::is_empty) {
-        return false;
-    }
-    host.split_once('.')
-        .is_some_and(|(first, rest)| !first.is_empty() && rest.eq_ignore_ascii_case(suffix))
 }
 
 enum Severity {

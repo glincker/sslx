@@ -1,4 +1,5 @@
 pub mod json;
+pub mod report;
 pub mod terminal;
 pub mod util;
 

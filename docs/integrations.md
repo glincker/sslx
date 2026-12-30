@@ -39,6 +39,26 @@ A full workflow is in [`examples/ci-workflow.yml`](../examples/ci-workflow.yml).
 | `required_san_patterns` | Each must match a leaf SAN. `*` matches within one DNS label |
 | `max_validity_days` | Applies to the leaf and other non-CA certificates |
 
+## CI reports
+
+`check` and `scan` take `--format text|sarif|junit|ndjson` (default `text`). Exit codes are the same in every format, and `--format` cannot be combined with `--json`.
+
+```bash
+sslx check certs/*.pem --policy policy.json --format sarif > sslx.sarif
+sslx scan --from hosts.txt --format junit > sslx.xml
+sslx scan --from hosts.txt --format ndjson   # one JSON object per line
+```
+
+## Doctor
+
+`sslx doctor host[:port] --json` reports a `status` (`pass`, `warn`, `fail`, `skip`), a stable `code` and a `fix` for each stage. It exits 1 if any stage fails. `sslx explain <code>` describes a code. Limits: `SSLX_DOCTOR_TIMEOUT_SECS` (10), `SSLX_DOCTOR_WARN_DAYS` (30), `SSLX_DOCTOR_MIN_RSA_BITS` (2048).
+
+## Fetch and ASN.1
+
+`sslx fetch host[:port] --out chain.pem` saves the presented chain, leaf first. An untrusted chain is still saved, with a warning on stderr (`trusted` and `trust_error` under `--json`). `SSLX_FETCH_TIMEOUT` is in seconds (default 10).
+
+`sslx asn1 file` prints offsets, lengths and tags. Octet strings, bit strings and large integers are never shown. Limits: `SSLX_ASN1_MAX_BYTES` (1048576), `SSLX_ASN1_MAX_DEPTH` (32, at most 256), `SSLX_ASN1_MAX_NODES` (10000).
+
 ## Docker
 
 The image is built locally; none is published.
@@ -54,6 +74,8 @@ It runs as a non-root user (uid 65532), so mounted files must be readable by tha
 ## MCP
 
 `sslx mcp` serves the Model Context Protocol over stdio. Add [`examples/mcp-client.json`](../examples/mcp-client.json) to your client's MCP configuration, with `sslx` on the client's `PATH`.
+
+File arguments must resolve under `SSLX_MCP_ROOT`, by default the working directory. Link-local and cloud metadata addresses are always refused; set `SSLX_MCP_BLOCK_PRIVATE=1` to refuse internal ranges too.
 
 To use the Docker image instead:
 

@@ -5,9 +5,16 @@ use std::process::{Command, Stdio};
 use serde_json::{json, Value};
 
 fn session(dir: &Path, lines: &[String]) -> Vec<Value> {
+    session_env(dir, &[], lines)
+}
+
+fn session_env(dir: &Path, envs: &[(&str, &str)], lines: &[String]) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sslx"))
         .arg("mcp")
         .current_dir(dir)
+        .env_remove("SSLX_MCP_ROOT")
+        .env_remove("SSLX_MCP_BLOCK_PRIVATE")
+        .envs(envs.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -58,7 +65,10 @@ fn handshake_and_tool_list() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["inspect", "verify", "connect", "grade", "expiry"]);
+    assert_eq!(
+        names,
+        ["inspect", "verify", "connect", "grade", "doctor", "expiry"]
+    );
     assert_eq!(replies[2]["result"]["supportedVersions"][0], "2026-07-28");
 }
 
@@ -121,4 +131,56 @@ fn hostile_arguments_are_rejected() {
     for (reply, case) in replies.iter().zip(&cases) {
         assert_eq!(reply["result"]["isError"], true, "{case:?}");
     }
+}
+
+fn assert_refused(replies: &[Value], needle: &str) {
+    for reply in replies {
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(needle), "{text}");
+    }
+}
+
+#[test]
+fn files_outside_the_root_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("root");
+    std::fs::create_dir(&root).unwrap();
+    let outside = dir.path().join("secret.pem");
+    std::fs::write(&outside, "secret").unwrap();
+    let mut paths = vec![
+        "../secret.pem".to_string(),
+        outside.to_str().unwrap().to_string(),
+        "../missing.pem".to_string(),
+    ];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, root.join("link.pem")).unwrap();
+        paths.push("link.pem".to_string());
+    }
+    let lines: Vec<_> = paths
+        .iter()
+        .zip(1..)
+        .map(|(path, id)| call(id, "inspect", json!({"file": path})))
+        .collect();
+
+    assert_refused(&session(&root, &lines), "under the MCP root");
+    let env = [("SSLX_MCP_ROOT", root.to_str().unwrap())];
+    assert_refused(&session_env(dir.path(), &env, &lines), "under the MCP root");
+}
+
+#[test]
+fn blocked_addresses_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let metadata = [
+        call(1, "connect", json!({"host": "169.254.169.254"})),
+        call(2, "grade", json!({"host": "[fd00:ec2::254]:80"})),
+        call(3, "doctor", json!({"host": "[::ffff:169.254.169.254]:443"})),
+        call(4, "expiry", json!({"hosts": ["100.100.100.200"]})),
+    ];
+    assert_refused(&session(dir.path(), &metadata), "blocked address");
+
+    let local = [call(1, "connect", json!({"host": "127.0.0.1:1"}))];
+    let env = [("SSLX_MCP_BLOCK_PRIVATE", "1")];
+    assert_refused(&session_env(dir.path(), &env, &local), "blocked address");
 }

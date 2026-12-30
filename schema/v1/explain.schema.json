@@ -28,7 +28,8 @@
           "kind": {
             "enum": [
               "error",
-              "policy"
+              "policy",
+              "doctor"
             ]
           },
           "description": {
