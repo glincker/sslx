@@ -127,7 +127,7 @@ Self-signed cert for local dev in one command:
 sslx generate --cn localhost --san "*.local,127.0.0.1"
 ```
 
-Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384` and `ed25519`.
+Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384` and `ed25519`. An existing `key.pem` is only overwritten with `--force`.
 
 ## Generate a CSR
 
@@ -135,7 +135,7 @@ Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384`
 sslx csr --cn example.com --san "*.example.com,api.example.com"
 ```
 
-Creates `csr.pem` and `key.pem`. Submit the CSR to your CA.
+Creates `csr.pem` and `key.pem`. Submit the CSR to your CA. An existing `key.pem` is only overwritten with `--force`.
 
 ## Convert between formats
 

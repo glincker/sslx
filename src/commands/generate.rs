@@ -4,13 +4,16 @@ use std::path::Path;
 
 use crate::output::colors;
 use crate::output::json::JsonGenerateOutput;
+use crate::output::util::ensure_key_writable;
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     cn: &str,
     sans: &[String],
     days: u32,
     key_type: &str,
     out_dir: &str,
+    force: bool,
     json: bool,
     no_color: bool,
 ) -> Result<i32> {
@@ -76,6 +79,8 @@ pub fn run(
     let out_path = Path::new(out_dir);
     let cert_path = out_path.join("cert.pem");
     let key_path = out_path.join("key.pem");
+
+    ensure_key_writable(&key_path, force)?;
 
     std::fs::write(&cert_path, cert.pem())
         .with_context(|| format!("Failed to write {}", cert_path.display()))?;

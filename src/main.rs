@@ -97,6 +97,10 @@ enum Commands {
         /// Output directory
         #[arg(short, long, default_value = ".")]
         out: String,
+
+        /// Overwrite an existing private key
+        #[arg(long)]
+        force: bool,
     },
 
     /// Convert between certificate formats (PEM, DER, PKCS12)
@@ -162,6 +166,10 @@ enum Commands {
         /// Output directory
         #[arg(short, long, default_value = ".")]
         out: String,
+
+        /// Overwrite an existing private key
+        #[arg(long)]
+        force: bool,
     },
 
     /// Auto-detect and decode any crypto file (cert, key, CSR, JWT)
@@ -270,7 +278,17 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             days,
             key_type,
             out,
-        } => commands::generate::run(&cn, &san, days, &key_type, &out, cli.json, cli.no_color),
+            force,
+        } => commands::generate::run(
+            &cn,
+            &san,
+            days,
+            &key_type,
+            &out,
+            force,
+            cli.json,
+            cli.no_color,
+        ),
         Commands::Convert {
             input,
             to,
@@ -299,7 +317,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             san,
             key_type,
             out,
-        } => commands::csr::run(&cn, &san, &key_type, &out, cli.json, cli.no_color),
+            force,
+        } => commands::csr::run(&cn, &san, &key_type, &out, force, cli.json, cli.no_color),
         Commands::Decode { input } => commands::decode::run(&input, cli.json, cli.no_color),
         Commands::Grade { host } => {
             let (host, port) = parse_host_port(&host);
