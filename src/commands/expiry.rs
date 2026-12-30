@@ -46,7 +46,7 @@ pub fn run(hosts: &[String], json: bool, no_color: bool) -> Result<i32> {
                     expires: String::new(),
                     days: -1,
                     status: ExpiryStatus::Error,
-                    error: Some(format!("{}", e)),
+                    error: Some(format!("{:#}", e)),
                 });
             }
         }

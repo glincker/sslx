@@ -24,12 +24,12 @@ pub struct CertInfo {
 }
 
 impl CertInfo {
+    /// Whole days until expiry, rounded down so any expired cert is negative.
     pub fn days_remaining(&self) -> i64 {
-        (self.not_after.timestamp - unix_now()) / 86400
+        (self.not_after.timestamp - unix_now()).div_euclid(86400)
     }
 
     pub fn is_expired(&self) -> bool {
-        // Compare timestamps: days_remaining() truncates to 0 on the first day after expiry
         self.not_after.timestamp < unix_now()
     }
 
@@ -191,6 +191,13 @@ mod tests {
     #[test]
     fn test_is_not_expired_on_last_day() {
         assert!(!cert_expiring_in(3600).is_expired());
+    }
+
+    #[test]
+    fn test_days_remaining_rounds_down() {
+        assert_eq!(cert_expiring_in(-3600).days_remaining(), -1);
+        assert_eq!(cert_expiring_in(3600).days_remaining(), 0);
+        assert_eq!(cert_expiring_in(-90_000).days_remaining(), -2);
     }
 
     // ── days_to_ymd ───────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 use anyhow::Result;
+use std::net::IpAddr;
 
 use crate::cert::tls;
 use crate::output::{box_chars, colors};
@@ -148,10 +149,7 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
         }
 
         // 5. SANs check
-        let host_in_sans = leaf
-            .sans
-            .iter()
-            .any(|san| san == host || (san.starts_with("*.") && host.ends_with(&san[1..])));
+        let host_in_sans = leaf.sans.iter().any(|san| hostname_matches(san, host));
         if host_in_sans {
             findings.push(Finding {
                 category: "Hostname",
@@ -212,6 +210,24 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
             detail: "Not configured".into(),
         });
         score -= 5;
+    }
+
+    // 8. Trust: an untrusted chain is an F whatever else passes
+    match &info.trust_error {
+        Some(err) => {
+            findings.push(Finding {
+                category: "Trust",
+                severity: Severity::Fail,
+                detail: err.clone(),
+            });
+            score = score.min(50);
+        }
+        None if !info.peer_certs.is_empty() => findings.push(Finding {
+            category: "Trust",
+            severity: Severity::Pass,
+            detail: "Chains to a public root".into(),
+        }),
+        None => {}
     }
 
     let score = score.max(0);
@@ -322,6 +338,27 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
     }
 }
 
+/// Match a SAN against a host name or IP address (RFC 6125 wildcard rules).
+fn hostname_matches(san: &str, host: &str) -> bool {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return san.parse::<IpAddr>() == Ok(ip);
+    }
+
+    let san = san.strip_suffix('.').unwrap_or(san);
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let Some(suffix) = san.strip_prefix("*.") else {
+        return san.eq_ignore_ascii_case(host);
+    };
+
+    // At least two labels, so *.com never matches
+    let labels = suffix.split('.');
+    if labels.clone().count() < 2 || labels.clone().any(str::is_empty) {
+        return false;
+    }
+    host.split_once('.')
+        .is_some_and(|(first, rest)| !first.is_empty() && rest.eq_ignore_ascii_case(suffix))
+}
+
 enum Severity {
     Pass,
     Warn,
@@ -348,6 +385,39 @@ pub(crate) fn score_to_grade(score: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_hostname_exact() {
+        assert!(hostname_matches("example.com", "EXAMPLE.com"));
+        assert!(hostname_matches("example.com", "example.com."));
+        assert!(hostname_matches("example.com.", "example.com"));
+        assert!(!hostname_matches("example.com", "a.example.com"));
+    }
+
+    #[test]
+    fn test_hostname_wildcard_covers_one_label() {
+        assert!(hostname_matches("*.example.com", "a.example.com"));
+        assert!(hostname_matches("*.Example.COM", "A.example.com."));
+        assert!(!hostname_matches("*.example.com", "a.b.example.com"));
+        assert!(!hostname_matches("*.example.com", "example.com"));
+        assert!(!hostname_matches("*.example.com", ".example.com"));
+        assert!(!hostname_matches("*.example.com", "aexample.com"));
+    }
+
+    #[test]
+    fn test_hostname_wildcard_needs_two_label_suffix() {
+        assert!(!hostname_matches("*.com", "example.com"));
+        assert!(!hostname_matches("*.com.", "example.com"));
+        assert!(!hostname_matches("*", "localhost"));
+    }
+
+    #[test]
+    fn test_hostname_ip() {
+        assert!(hostname_matches("127.0.0.1", "127.0.0.1"));
+        assert!(hostname_matches("0:0:0:0:0:0:0:1", "::1"));
+        assert!(!hostname_matches("*.0.0.1", "127.0.0.1"));
+        assert!(!hostname_matches("10.0.0.1", "127.0.0.1"));
+    }
 
     // ── score_to_grade boundary values ────────────────────────────────────────
 

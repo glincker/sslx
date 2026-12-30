@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
-use rustls::pki_types::ServerName;
-use std::io::Write;
+use rustls::client::danger::ServerCertVerifier;
+use rustls::client::WebPkiServerVerifier;
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +16,8 @@ pub struct TlsConnectionInfo {
     pub cipher_suite: String,
     pub alpn: Option<String>,
     pub peer_certs: Vec<CertInfo>,
+    /// Why the chain is not trusted. Only set with `insecure`, otherwise connect fails.
+    pub trust_error: Option<String>,
 }
 
 pub fn connect(
@@ -41,10 +44,8 @@ pub fn connect(
             .with_custom_certificate_verifier(Arc::new(NoVerifier))
             .with_no_client_auth()
     } else {
-        let root_store =
-            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         builder
-            .with_root_certificates(root_store)
+            .with_root_certificates(public_roots())
             .with_no_client_auth()
     };
 
@@ -77,15 +78,15 @@ pub fn connect(
     tcp.set_write_timeout(Some(Duration::from_secs(timeout_secs)))?;
 
     // TLS handshake
-    let mut conn = rustls::ClientConnection::new(config, server_name)
+    let mut conn = rustls::ClientConnection::new(config, server_name.clone())
         .context("Failed to create TLS connection")?;
 
+    // Fails on rejected certificates and non-TLS peers
     let mut tcp_ref = &tcp;
-    let mut tls_stream = rustls::Stream::new(&mut conn, &mut tcp_ref);
-
-    // Complete handshake
-    tls_stream.flush().ok();
-    let _ = tls_stream;
+    while conn.is_handshaking() {
+        conn.complete_io(&mut tcp_ref)
+            .context("TLS handshake failed")?;
+    }
 
     // Extract TLS info
     let tls_version = conn
@@ -106,6 +107,13 @@ pub fn connect(
         .alpn_protocol()
         .map(|p| String::from_utf8_lossy(p).to_string());
 
+    let trust_error = match conn.peer_certificates() {
+        Some([leaf, intermediates @ ..]) if insecure => {
+            check_trust(leaf, intermediates, &server_name, public_roots())?
+        }
+        _ => None,
+    };
+
     // Extract peer certificates
     let peer_certs: Vec<CertInfo> = conn
         .peer_certificates()
@@ -121,7 +129,40 @@ pub fn connect(
         cipher_suite,
         alpn: alpn_proto,
         peer_certs,
+        trust_error,
     })
+}
+
+fn public_roots() -> rustls::RootCertStore {
+    rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned())
+}
+
+/// Returns why the chain does not lead to a trusted root, if it does not.
+fn check_trust(
+    leaf: &CertificateDer<'_>,
+    intermediates: &[CertificateDer<'_>],
+    server_name: &ServerName<'_>,
+    roots: rustls::RootCertStore,
+) -> Result<Option<String>> {
+    use rustls::{CertificateError, Error};
+
+    let verifier = WebPkiServerVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+    )
+    .build()
+    .context("can't build certificate verifier")?;
+
+    Ok(
+        match verifier.verify_server_cert(leaf, intermediates, server_name, &[], UnixTime::now()) {
+            // The name is checked after the chain, and grade reports it separately
+            Ok(_)
+            | Err(Error::InvalidCertificate(
+                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
+            )) => None,
+            Err(e) => Some(e.to_string()),
+        },
+    )
 }
 
 // --insecure: skip cert verification entirely
@@ -170,5 +211,40 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
             rustls::SignatureScheme::RSA_PKCS1_SHA512,
             rustls::SignatureScheme::ED25519,
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+
+    fn roots_with(cert: &rcgen::Certificate) -> rustls::RootCertStore {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert.der().clone()).unwrap();
+        roots
+    }
+
+    #[test]
+    fn test_check_trust() {
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let leaf = CertificateParams::new(vec!["a.example.com".to_string()])
+            .unwrap()
+            .signed_by(&KeyPair::generate().unwrap(), &issuer)
+            .unwrap();
+        let name = ServerName::try_from("a.example.com").unwrap();
+        let other = ServerName::try_from("b.example.com").unwrap();
+
+        let trusted = check_trust(leaf.der(), &[], &name, roots_with(&ca)).unwrap();
+        assert_eq!(trusted, None);
+        // A name mismatch alone is not a trust failure
+        let mismatch = check_trust(leaf.der(), &[], &other, roots_with(&ca)).unwrap();
+        assert_eq!(mismatch, None);
+        let untrusted = check_trust(leaf.der(), &[], &name, public_roots()).unwrap();
+        assert!(untrusted.unwrap().contains("UnknownIssuer"));
     }
 }

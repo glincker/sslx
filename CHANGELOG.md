@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- `connect`, `grade` and `expiry` fail with an error when the TLS handshake fails (untrusted certificate without `--insecure`, or a non-TLS peer) instead of reporting an empty chain
+- `grade` reports chain trust and gives an F to chains that do not lead to a public root
+- `grade` wildcard matching covers only the left-most label, ignores case, and rejects `*.com` style names
+- `inspect --verbose` prints policy constraint and inhibit any policy values as decimal numbers
+- A certificate expired for less than a day now reports -1 days remaining instead of 0
+
 ## 0.4.0
 - Stdin support for inspect and decode (`cat cert.pem | sslx inspect -`)
 - 40 unit tests for parser, grade scoring, and date logic

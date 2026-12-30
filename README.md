@@ -53,7 +53,7 @@ $ sslx grade github.com
   ✓ ALPN          HTTP/2 supported
 ```
 
-Checks protocol version, cipher strength, cert validity, key type, hostname matching, chain completeness, and ALPN. Gives you a letter grade from A+ to F.
+Checks protocol version, cipher strength, cert validity, key type, hostname matching, chain completeness, chain trust (public roots), and ALPN. Gives you a letter grade from A+ to F.
 
 ## Expiry check
 
