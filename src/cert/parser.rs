@@ -1,5 +1,4 @@
 use anyhow::{bail, Context, Result};
-use rustls::internal::msgs::codec::Codec;
 use std::collections::HashMap;
 use x509_parser::prelude::*;
 use x509_parser::public_key::PublicKey;
@@ -13,12 +12,6 @@ fn format_hex(bytes: &[u8]) -> String {
         .map(|b| format!("{:02X}", b))
         .collect::<Vec<_>>()
         .join(":")
-}
-
-fn format_hex_from_u32(bytes: u32) -> String {
-    let mut buf: Vec<u8> = Vec::new();
-    bytes.encode(&mut buf);
-    format_hex(&buf)
 }
 
 pub fn parse_cert_file(path: &str) -> Result<Vec<CertInfo>> {
@@ -348,7 +341,7 @@ fn parse_der_extension(e: &X509Extension) -> Option<(String, Vec<(String, String
         }
         ParsedExtension::PolicyConstraints(constraints_policy) => {
             let format_constraint = |constraint: &Option<u32>| match constraint {
-                Some(u) => format_hex_from_u32(*u),
+                Some(u) => u.to_string(),
                 None => "None".to_string(),
             };
 
@@ -455,7 +448,7 @@ fn parse_der_extension(e: &X509Extension) -> Option<(String, Vec<(String, String
             "Inhibit any policy".to_string(),
             [(
                 "Skip certs".to_string(),
-                format_hex_from_u32(policy_inhibit_any.skip_certs),
+                policy_inhibit_any.skip_certs.to_string(),
             )]
             .to_vec(),
         )),
@@ -911,5 +904,25 @@ mod tests {
         assert_eq!(field("Key usage", "Decipher only"), "false");
         assert!(field("Name constraints", "Permitted subtrees").contains("allowed.test"));
         assert!(field("Name constraints", "Excluded subtrees").contains("denied.test"));
+    }
+
+    #[test]
+    fn test_verbose_policy_constraints_are_decimal() {
+        use rcgen::{CertificateParams, CustomExtension, KeyPair};
+
+        let mut params = CertificateParams::default();
+        // requireExplicitPolicy 1, inhibitPolicyMapping 2
+        let der = vec![0x30, 0x06, 0x80, 0x01, 0x01, 0x81, 0x01, 0x02];
+        params.custom_extensions = vec![CustomExtension::from_oid_content(&[2, 5, 29, 36], der)];
+        let cert = params.self_signed(&KeyPair::generate().unwrap()).unwrap();
+
+        let parsed = verbose_parse_der_cert(cert.der()).unwrap();
+        assert_eq!(
+            parsed.extensions["Policy constraints"],
+            vec![
+                ("Require explicit policy".to_string(), "1".to_string()),
+                ("Inhibit policy mapping".to_string(), "2".to_string()),
+            ]
+        );
     }
 }
