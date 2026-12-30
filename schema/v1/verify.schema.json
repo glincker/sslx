@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/verify.schema.json",
+  "title": "sslx verify --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "valid",
+    "error",
+    "error_code",
+    "hint",
+    "chain_length",
+    "certificate"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "valid": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "error_code": {
+      "enum": [
+        "usage",
+        "invalid_argument",
+        "unsupported",
+        "file_not_found",
+        "read_failed",
+        "write_failed",
+        "key_exists",
+        "invalid_input",
+        "pkcs12_failed",
+        "dns_failed",
+        "connect_failed",
+        "timeout",
+        "tls_handshake_failed",
+        "certificate_untrusted",
+        "cert_expired",
+        "cert_not_yet_valid",
+        "untrusted_issuer",
+        "bad_signature",
+        "invalid_chain",
+        "unknown_format",
+        "internal",
+        null
+      ]
+    },
+    "hint": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "chain_length": {
+      "type": "integer"
+    },
+    "certificate": {
+      "$ref": "#/$defs/certificate"
+    }
+  },
+  "$defs": {
+    "certificate": {
+      "type": "object",
+      "required": [
+        "subject",
+        "issuer",
+        "serial",
+        "not_before",
+        "not_after",
+        "days_remaining",
+        "is_expired",
+        "key_type",
+        "key_bits",
+        "sans",
+        "sha256_fingerprint",
+        "is_ca"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "not_before": {
+          "type": "string"
+        },
+        "not_after": {
+          "type": "string"
+        },
+        "days_remaining": {
+          "type": "integer"
+        },
+        "is_expired": {
+          "type": "boolean"
+        },
+        "key_type": {
+          "type": "string"
+        },
+        "key_bits": {
+          "type": "integer"
+        },
+        "sans": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sha256_fingerprint": {
+          "type": "string"
+        },
+        "is_ca": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

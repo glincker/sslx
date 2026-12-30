@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/decode.schema.json",
+  "title": "sslx decode --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "certificates"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "certificates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/certificate"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "detected",
+        "format"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "detected": {
+          "type": "string",
+          "enum": [
+            "Certificate Signing Request (CSR)",
+            "RSA Private Key (PKCS#1)",
+            "EC Private Key (SEC1)",
+            "Private Key (PKCS#8)",
+            "Public Key"
+          ]
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "PEM"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "detected",
+        "header",
+        "payload"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "detected": {
+          "type": "string",
+          "enum": [
+            "JWT"
+          ]
+        },
+        "header": {},
+        "payload": {}
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "detected",
+        "source",
+        "error",
+        "error_code",
+        "hint"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "detected": {
+          "type": "string",
+          "enum": [
+            "unknown"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string",
+          "enum": [
+            "unknown_format"
+          ]
+        },
+        "hint": {
+          "type": "string"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "certificate": {
+      "type": "object",
+      "required": [
+        "subject",
+        "issuer",
+        "serial",
+        "not_before",
+        "not_after",
+        "days_remaining",
+        "is_expired",
+        "key_type",
+        "key_bits",
+        "sans",
+        "sha256_fingerprint",
+        "is_ca"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "not_before": {
+          "type": "string"
+        },
+        "not_after": {
+          "type": "string"
+        },
+        "days_remaining": {
+          "type": "integer"
+        },
+        "is_expired": {
+          "type": "boolean"
+        },
+        "key_type": {
+          "type": "string"
+        },
+        "key_bits": {
+          "type": "integer"
+        },
+        "sans": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sha256_fingerprint": {
+          "type": "string"
+        },
+        "is_ca": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

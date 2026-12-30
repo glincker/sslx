@@ -1,0 +1,7 @@
+# Allowlist, so local keys and certificates never enter the build context.
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!schema
+!benches

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/explain.schema.json",
+  "title": "sslx explain --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "codes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "codes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "kind",
+          "description",
+          "hint"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "error",
+              "policy",
+              "doctor"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

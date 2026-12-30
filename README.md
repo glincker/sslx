@@ -119,6 +119,108 @@ Connection to example.com:443
   ╰────────────────────────────────────────────────╯
 ```
 
+With `--insecure` the connection goes ahead and the reason it is not trusted is still shown (`trust_error` under `--json`).
+
+## CI and containers
+
+A GitHub Action, a Dockerfile and MCP client configuration are described in [docs/integrations.md](docs/integrations.md).
+
+## Diagnose a server
+
+```bash
+sslx doctor example.com          # dns, tcp, tls, trust, hostname, expiry, key, with fixes
+```
+
+`SSLX_DOCTOR_TIMEOUT_SECS` (10), `SSLX_DOCTOR_WARN_DAYS` (30) and `SSLX_DOCTOR_MIN_RSA_BITS` (2048) set the limits. Exit code 1 if any stage fails.
+
+## Fetch a chain and dump ASN.1
+
+```bash
+sslx fetch example.com --out chain.pem   # never overwrites; stdout without --out
+sslx asn1 chain.pem                      # DER tree of a PEM or DER file
+```
+
+`SSLX_FETCH_TIMEOUT` (10 seconds) bounds `fetch`. `SSLX_ASN1_MAX_BYTES` (1048576), `SSLX_ASN1_MAX_DEPTH` (32) and `SSLX_ASN1_MAX_NODES` (10000) bound `asn1`.
+
+## Compare two chains
+
+```bash
+sslx diff old.pem new.pem
+sslx diff example.com staging.example.com:8443
+```
+
+Exit code 1 if they differ. Trust is not enforced, so untrusted chains can be compared. `SSLX_DIFF_TIMEOUT` (10 seconds) bounds each connection.
+
+## Verify a JWT
+
+```bash
+sslx jwt "$TOKEN" --key public.pem
+echo "$TOKEN" | sslx jwt - --key jwks.json
+```
+
+Accepts RS256, RS384, RS512, PS256, ES256, ES384 and EdDSA. `none` and HMAC are refused, and keys embedded in the token are ignored. Exit code 0 valid, 1 expired or not yet valid, 3 not authentic. A token without `exp` does not expire. Issuer and audience are not checked. `SSLX_JWT_LEEWAY_SECS` (0) allows clock skew.
+
+## Translate openssl commands
+
+```bash
+sslx openssl x509 -in cert.pem -noout -text   # sslx inspect cert.pem
+```
+
+Only prints, nothing is run. Covers `x509`, `s_client`, `verify`, `req`, `pkcs12` and `asn1parse`. Flags without an equivalent are refused with exit code 1.
+
+## HTML fleet report
+
+```bash
+sslx scan --from hosts.txt --json > today.json
+sslx report today.json --out report.html --previous yesterday.json
+```
+
+The page is self-contained and runs no script. `--out` is overwritten.
+
+## Private CAs, mutual TLS and STARTTLS
+
+```bash
+sslx connect internal.example:443 --ca ca.pem                            # trust only this CA
+sslx connect internal.example:443 --cert client.pem --key client.key     # mutual TLS
+sslx grade mail.example.com:587 --starttls smtp                          # smtp, imap, pop3, postgres
+sslx expiry db.example.com:5432 --starttls postgres --ca ca.pem
+```
+
+`--ca` replaces the public roots, it does not add to them. With `--starttls`, give the port as `host:port`. `SSLX_STARTTLS_MAX_LINE` (default 4096) and `SSLX_STARTTLS_MAX_LINES` (default 256) bound what the server may send before TLS starts. The timeout covers the whole connection, STARTTLS included.
+
+With `--ca`, `expiry` also checks that the certificate matches the host name. With `--cert` and `--key`, `grade` only grades a server it can verify, so the client certificate never reaches an untrusted one.
+
+## Policy checks and scanning
+
+```bash
+sslx check server.pem --policy policy.json              # exit 1 on any violation
+sslx scan example.com api.example.com --policy policy.json
+sslx scan --from hosts.txt --concurrency 16 --json      # one host per line, # comments
+sslx check server.pem --policy policy.json --format sarif > sslx.sarif
+sslx explain certificate_untrusted                      # omit the code to list all
+sslx schema check                                       # flags and JSON shape
+```
+
+`scan` reports a host as `untrusted` if the chain is not trusted or the certificate does not match the host name.
+
+See [docs/integrations.md](docs/integrations.md#policy-files) for the policy format. `SSLX_SCAN_CONCURRENCY` sets the default parallelism (8).
+
+## MCP server
+
+`sslx mcp` serves the Model Context Protocol over stdio, with read-only `inspect`, `verify`, `connect`, `grade`, `doctor` and `expiry` tools. See [docs/integrations.md](docs/integrations.md#mcp) for client setup.
+
+| Env var | Default | Limit |
+|---|---|---|
+| `SSLX_DIAL_GUARD` | unset | Any command: `metadata` or `private` refuses those addresses when dialling. `mcp` sets it for the commands it runs |
+| `SSLX_MCP_ROOT` | working directory, unless that is `/`, the home directory or above it | File arguments must resolve under it |
+| `SSLX_MCP_BLOCK_PRIVATE` | off | Also refuse loopback, private and other internal addresses |
+| `SSLX_MCP_TIMEOUT_SECS` | 30 | Time per tool call |
+| `SSLX_MCP_MAX_OUTPUT_BYTES` | 1048576 | Output of a tool call |
+| `SSLX_MCP_MAX_REQUEST_BYTES` | 1048576 | Size of one request |
+| `SSLX_MCP_MAX_FILE_BYTES` | 10485760 | Size of a certificate file |
+| `SSLX_MCP_MAX_HOSTS` | 20 | Hosts in one `expiry` call |
+| `SSLX_MCP_MAX_ARG_BYTES` | 4096 | Length of one argument |
+
 ## Generate certs
 
 Self-signed cert for local dev in one command:
@@ -127,7 +229,7 @@ Self-signed cert for local dev in one command:
 sslx generate --cn localhost --san "*.local,127.0.0.1"
 ```
 
-Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384` and `ed25519`. An existing `key.pem` is only overwritten with `--force`.
+Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384` and `ed25519`. Existing files are only overwritten with `--force`, and `key.pem` is readable by its owner only (Unix).
 
 ## Generate a CSR
 
@@ -135,7 +237,7 @@ Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384`
 sslx csr --cn example.com --san "*.example.com,api.example.com"
 ```
 
-Creates `csr.pem` and `key.pem`. Submit the CSR to your CA. An existing `key.pem` is only overwritten with `--force`.
+Creates `csr.pem` and `key.pem`. Submit the CSR to your CA. Existing files are only overwritten with `--force`, and `key.pem` is readable by its owner only (Unix).
 
 ## Convert between formats
 
@@ -145,7 +247,7 @@ sslx convert cert.der --to pem           # DER to PEM
 sslx convert bundle.p12 --to pem         # PKCS12 to PEM
 ```
 
-Auto-detects input format.
+Auto-detects input format. An existing output file is only overwritten with `--force`.
 
 ## Check cert+key match
 
@@ -163,7 +265,7 @@ No more comparing modulus hashes manually.
 sslx extract bundle.p12 --password mypass --out ./certs
 ```
 
-Writes the leaf cert and intermediates to separate PEM files. It reports whether a private key is present but does not extract it yet. PKCS12 reading currently works with legacy encryption (`openssl pkcs12 -export -legacy`), not the OpenSSL 3 default.
+Writes the leaf cert and intermediates to separate PEM files, and only overwrites them with `--force`. It reports whether a private key is present but does not extract it yet. PKCS12 reading handles both the OpenSSL 3 default (AES, SHA-256 MAC) and legacy encryption.
 
 ## Decode anything
 
@@ -209,6 +311,7 @@ Tells you exactly what's wrong if it fails, with hints on how to fix it.
 | Cert+key match | `diff <(openssl x509 -noout -modulus -in cert.pem) <(openssl rsa -noout -modulus -in key.pem)` | `sslx match cert.pem key.pem` |
 | TLS grade | (go to ssllabs.com) | `sslx grade host` |
 | Decode JWT | (go to jwt.io) | `sslx decode <token>` |
+| Verify JWT | (go to jwt.io) | `sslx jwt <token> --key public.pem` |
 
 ## JSON output
 
@@ -225,12 +328,22 @@ sslx grade example.com --json | jq '.grade'
 sslx inspect cert.pem --json | jq '.certificates[0].sans'
 ```
 
+### Stable contract
+
+Each output carries `schema_version`, and the [JSON Schemas](schema/) are published per command. Under `--json`, failures are JSON too:
+
+```bash
+sslx inspect missing.pem --json | jq -r '.error.code'   # file_not_found
+```
+
+See [schema/README.md](schema/README.md) for every error code.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | cert expired or expiring |
+| 1 | cert expired or expiring, a `check` violation, or a `scan` host that is not ok |
 | 2 | invalid command line arguments |
 | 3 | chain untrusted |
 | 5 | `decode` could not identify the input |

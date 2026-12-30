@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/doctor.schema.json",
+  "title": "sslx doctor --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "host",
+    "port",
+    "healthy",
+    "stages"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "host": {
+      "type": "string"
+    },
+    "port": {
+      "type": "integer"
+    },
+    "healthy": {
+      "type": "boolean"
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "stage",
+          "status",
+          "code",
+          "message",
+          "fix"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "dns",
+              "tcp",
+              "tls",
+              "trust",
+              "hostname",
+              "expiry",
+              "key"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "warn",
+              "fail",
+              "skip"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "fix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

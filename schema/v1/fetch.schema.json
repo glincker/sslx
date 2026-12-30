@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/fetch.schema.json",
+  "title": "sslx fetch --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "host",
+    "port",
+    "trusted",
+    "trust_error",
+    "output",
+    "certificates",
+    "pem"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "host": {
+      "type": "string"
+    },
+    "port": {
+      "type": "integer"
+    },
+    "trusted": {
+      "type": "boolean"
+    },
+    "trust_error": {
+      "type": ["string", "null"]
+    },
+    "output": {
+      "type": ["string", "null"]
+    },
+    "certificates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["subject", "issuer", "sha256_fingerprint"],
+        "properties": {
+          "subject": {
+            "type": ["string", "null"]
+          },
+          "issuer": {
+            "type": ["string", "null"]
+          },
+          "sha256_fingerprint": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "pem": {
+      "type": "string"
+    }
+  }
+}

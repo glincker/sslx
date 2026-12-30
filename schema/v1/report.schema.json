@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/report.schema.json",
+  "title": "sslx report --json",
+  "type": "object",
+  "required": ["schema_version", "out", "total", "failed", "changes"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "out": { "type": "string" },
+    "total": { "type": "integer" },
+    "failed": { "type": "integer" },
+    "changes": {
+      "type": ["object", "null"],
+      "required": ["new", "removed", "changed"],
+      "properties": {
+        "new": { "type": "array", "items": { "type": "string" } },
+        "removed": { "type": "array", "items": { "type": "string" } },
+        "changed": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

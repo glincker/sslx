@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/openssl.schema.json",
+  "title": "sslx openssl --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "openssl",
+    "translated"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "openssl": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "translated": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string"
+    },
+    "args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reason": {
+      "type": "string"
+    }
+  }
+}

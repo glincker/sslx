@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/generate.schema.json",
+  "title": "sslx generate --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "cert_path",
+    "key_path",
+    "subject",
+    "sans",
+    "days",
+    "key_type"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "cert_path": {
+      "type": "string"
+    },
+    "key_path": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "sans": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "days": {
+      "type": "integer"
+    },
+    "key_type": {
+      "type": "string"
+    }
+  }
+}

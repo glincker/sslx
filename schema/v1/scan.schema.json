@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/scan.schema.json",
+  "title": "sslx scan --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "total",
+    "failed",
+    "results"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "total": {
+      "type": "integer"
+    },
+    "failed": {
+      "type": "integer"
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "target",
+          "status",
+          "subject",
+          "expires",
+          "days_remaining",
+          "tls_version",
+          "trust_error",
+          "violations",
+          "error",
+          "error_code",
+          "hint"
+        ],
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "expired",
+              "untrusted",
+              "violations",
+              "error"
+            ]
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_remaining": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tls_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trust_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "message",
+                "hint",
+                "cert_index",
+                "subject"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "no_certificates",
+                    "min_days_remaining",
+                    "key_type_not_allowed",
+                    "key_too_small",
+                    "self_signed",
+                    "san_missing",
+                    "validity_too_long"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "hint": {
+                  "type": "string"
+                },
+                "cert_index": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "subject": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

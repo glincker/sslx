@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/match.schema.json",
+  "title": "sslx match --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "matches",
+    "cert_file",
+    "key_file",
+    "cert_key_type",
+    "cert_key_bits"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "matches": {
+      "type": "boolean"
+    },
+    "cert_file": {
+      "type": "string"
+    },
+    "key_file": {
+      "type": "string"
+    },
+    "cert_key_type": {
+      "type": "string"
+    },
+    "cert_key_bits": {
+      "type": "integer"
+    }
+  }
+}

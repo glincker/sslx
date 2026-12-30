@@ -1,9 +1,9 @@
-use anyhow::{bail, Context, Result};
 use std::collections::HashMap;
 use x509_parser::prelude::*;
 use x509_parser::public_key::PublicKey;
 
 use crate::cert::{CertInfo, CertTime, KeyType, VerboseCert};
+use crate::error::{Error, ErrorCode, Result, ResultExt};
 
 /// Format bytes as colon-separated hex
 fn format_hex(bytes: &[u8]) -> String {
@@ -15,7 +15,7 @@ fn format_hex(bytes: &[u8]) -> String {
 }
 
 pub fn parse_cert_file(path: &str) -> Result<Vec<CertInfo>> {
-    let data = std::fs::read(path).with_context(|| format!("can't read {}", path))?;
+    let data = std::fs::read(path).map_err(|e| Error::read(format!("can't read {}", path), e))?;
     parse_cert_data_with_source(&data, path)
 }
 
@@ -35,26 +35,39 @@ fn parse_cert_data_with_source(data: &[u8], source: &str) -> Result<Vec<CertInfo
     } else if is_der(data) {
         parse_der_cert(data).map(|c| vec![c])
     } else {
-        bail!(
-            "Unrecognized certificate format in '{}'. Expected PEM or DER.\n\
-             Hint: PEM files start with '-----BEGIN CERTIFICATE-----'\n\
-             Hint: For PKCS12 (.p12/.pfx), use the convert or extract command",
-            source
-        )
+        Err(unrecognized(source))
     }
+}
+
+fn unrecognized(source: &str) -> Error {
+    Error::new(
+        ErrorCode::InvalidInput,
+        format!(
+            "Unrecognized certificate format in '{}'. Expected PEM or DER.",
+            source
+        ),
+    )
+    .with_hint(
+        "PEM files start with '-----BEGIN CERTIFICATE-----'\n\
+         For PKCS12 (.p12/.pfx), use the convert or extract command",
+    )
+}
+
+fn no_certificates() -> Error {
+    Error::new(ErrorCode::InvalidInput, "No certificates found in PEM data")
 }
 
 pub fn parse_pem_certs(data: &[u8]) -> Result<Vec<CertInfo>> {
     let pem_blocks = parse_pem_blocks(data)?;
 
     if pem_blocks.is_empty() {
-        bail!("No certificates found in PEM data");
+        return Err(no_certificates());
     }
 
     let mut certs = Vec::new();
     for (i, block) in pem_blocks.iter().enumerate() {
         let cert = parse_der_cert(block)
-            .with_context(|| format!("certificate {} in bundle is invalid", i + 1))?;
+            .map_err(|e| e.context(format!("certificate {} in bundle is invalid", i + 1)))?;
         certs.push(cert);
     }
 
@@ -63,7 +76,7 @@ pub fn parse_pem_certs(data: &[u8]) -> Result<Vec<CertInfo>> {
 
 pub fn parse_der_cert(der_data: &[u8]) -> Result<CertInfo> {
     let (_, cert) = X509Certificate::from_der(der_data)
-        .map_err(|e| anyhow::anyhow!("bad certificate: {}", e))?;
+        .map_err(|e| Error::new(ErrorCode::InvalidInput, format!("bad certificate: {}", e)))?;
 
     let subject = cert.subject().to_string();
     let issuer = cert.issuer().to_string();
@@ -104,7 +117,7 @@ pub fn parse_der_cert(der_data: &[u8]) -> Result<CertInfo> {
 
 // Verbose parsing
 pub fn verbose_parse_cert_file(path: &str) -> Result<Vec<VerboseCert>> {
-    let data = std::fs::read(path).with_context(|| format!("can't read {}", path))?;
+    let data = std::fs::read(path).map_err(|e| Error::read(format!("can't read {}", path), e))?;
     verbose_parse_cert_data_with_source(&data, path)
 }
 
@@ -120,12 +133,7 @@ fn verbose_parse_cert_data_with_source(data: &[u8], source: &str) -> Result<Vec<
     } else if is_der(data) {
         verbose_parse_der_cert(data).map(|c| vec![c])
     } else {
-        bail!(
-            "Unrecognized certificate format in '{}'. Expected PEM or DER.\n\
-             Hint: PEM files start with '-----BEGIN CERTIFICATE-----'\n\
-             Hint: For PKCS12 (.p12/.pfx), use the convert or extract command",
-            source
-        )
+        Err(unrecognized(source))
     }
 }
 
@@ -133,13 +141,13 @@ pub fn verbose_parse_pem_certs(data: &[u8]) -> Result<Vec<VerboseCert>> {
     let pem_blocks = parse_pem_blocks(data)?;
 
     if pem_blocks.is_empty() {
-        bail!("No certificates found in PEM data");
+        return Err(no_certificates());
     }
 
     let mut certs = Vec::new();
     for (i, block) in pem_blocks.iter().enumerate() {
         let cert = verbose_parse_der_cert(block)
-            .with_context(|| format!("certificate {} in bundle is invalid", i + 1))?;
+            .map_err(|e| e.context(format!("certificate {} in bundle is invalid", i + 1)))?;
         certs.push(cert);
     }
 
@@ -148,7 +156,7 @@ pub fn verbose_parse_pem_certs(data: &[u8]) -> Result<Vec<VerboseCert>> {
 
 pub fn verbose_parse_der_cert(der_data: &[u8]) -> Result<VerboseCert> {
     let (_, cert) = X509Certificate::from_der(der_data)
-        .map_err(|e| anyhow::anyhow!("bad certificate: {}", e))?;
+        .map_err(|e| Error::new(ErrorCode::InvalidInput, format!("bad certificate: {}", e)))?;
 
     // Could go to a HashMap<String, [(String,String)]>
     let mut extensions: HashMap<String, Vec<(String, String)>> = HashMap::new();
@@ -588,16 +596,7 @@ fn extract_key_info(cert: &X509Certificate<'_>) -> (KeyType, u32) {
                 .parsed()
                 .ok()
                 .map(|pk| match pk {
-                    PublicKey::RSA(rsa) => {
-                        let size = rsa.key_size() as u32;
-                        // key_size() returns bytes, convert to bits
-                        // but guard against already-in-bits values
-                        if size > 1024 {
-                            size
-                        } else {
-                            size * 8
-                        }
-                    }
+                    PublicKey::RSA(rsa) => rsa_bits(rsa.modulus),
                     _ => 0,
                 })
                 .unwrap_or(0);
@@ -667,7 +666,9 @@ fn is_der(data: &[u8]) -> bool {
 }
 
 pub(crate) fn parse_pem_blocks(data: &[u8]) -> Result<Vec<Vec<u8>>> {
-    let text = std::str::from_utf8(data).context("PEM file contains invalid UTF-8")?;
+    let text = std::str::from_utf8(data).or_code(ErrorCode::InvalidInput, || {
+        "PEM file contains invalid UTF-8"
+    })?;
 
     let mut blocks = Vec::new();
     let mut in_block = false;
@@ -680,7 +681,8 @@ pub(crate) fn parse_pem_blocks(data: &[u8]) -> Result<Vec<Vec<u8>>> {
             base64_buf.clear();
         } else if line.starts_with("-----END ") {
             if in_block {
-                let decoded = base64_decode(&base64_buf).context("bad base64 in PEM block")?;
+                let decoded =
+                    base64_decode(&base64_buf).map_err(|e| e.context("bad base64 in PEM block"))?;
                 blocks.push(decoded);
             }
             in_block = false;
@@ -706,7 +708,7 @@ fn base64_decode(input: &str) -> Result<Vec<u8>> {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD
         .decode(input.trim())
-        .context("invalid base64")
+        .or_code(ErrorCode::InvalidInput, || "invalid base64")
 }
 
 fn sha256_hex(data: &[u8]) -> String {
@@ -721,9 +723,27 @@ fn sha256_hex(data: &[u8]) -> String {
 
 // TODO: support PKCS8 encrypted private keys
 
+/// Modulus length in bits, ignoring DER padding zeros.
+fn rsa_bits(modulus: &[u8]) -> u32 {
+    match modulus.iter().position(|&b| b != 0) {
+        Some(i) => (modulus.len() - i) as u32 * 8 - modulus[i].leading_zeros(),
+        None => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_rsa_bits() {
+        let padded = |len: usize| [vec![0u8], vec![0xff; len]].concat();
+        assert_eq!(rsa_bits(&padded(64)), 512);
+        assert_eq!(rsa_bits(&padded(128)), 1024);
+        assert_eq!(rsa_bits(&padded(256)), 2048);
+        assert_eq!(rsa_bits(&[0x7f, 0xff]), 15);
+        assert_eq!(rsa_bits(&[]), 0);
+    }
 
     // ── helpers ──────────────────────────────────────────────────────────────
 

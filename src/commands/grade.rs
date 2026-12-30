@@ -1,13 +1,15 @@
 use anyhow::Result;
-use std::net::IpAddr;
 
-use crate::cert::tls;
+use crate::cert::hostport::hostname_matches;
+use crate::cert::tls::{self, TlsOptions};
 use crate::output::{box_chars, colors};
 
-pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
+pub fn run(host: &str, port: u16, options: &TlsOptions, json: bool, no_color: bool) -> Result<i32> {
     let use_color = !no_color && !json && colors::should_color();
 
-    let info = tls::connect(host, port, None, None, 10, true)?;
+    // A client certificate is only shown to a server that verifies, so no insecure mode then
+    let insecure = !options.has_client_cert();
+    let info = tls::connect_with(host, port, None, None, 10, insecure, options)?;
 
     let mut score = 100i32;
     let mut findings: Vec<Finding> = Vec::new();
@@ -190,8 +192,9 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
         score -= 100;
     }
 
-    // 7. ALPN
-    if info.alpn.as_deref() == Some("h2") {
+    // 7. ALPN, which mail and database protocols are not expected to negotiate
+    if options.starttls().is_some() {
+    } else if info.alpn.as_deref() == Some("h2") {
         findings.push(Finding {
             category: "ALPN",
             severity: Severity::Pass,
@@ -225,7 +228,11 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
         None if !info.peer_certs.is_empty() => findings.push(Finding {
             category: "Trust",
             severity: Severity::Pass,
-            detail: "Chains to a public root".into(),
+            detail: if options.custom_ca() {
+                "Chains to the --ca bundle".into()
+            } else {
+                "Chains to a public root".into()
+            },
         }),
         None => {}
     }
@@ -247,7 +254,7 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
                 "detail": f.detail,
             })).collect::<Vec<_>>(),
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         // The big grade display
         let grade_color = match grade.chars().next().unwrap_or('F') {
@@ -336,27 +343,6 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
     } else {
         Ok(1)
     }
-}
-
-/// Match a SAN against a host name or IP address (RFC 6125 wildcard rules).
-fn hostname_matches(san: &str, host: &str) -> bool {
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return san.parse::<IpAddr>() == Ok(ip);
-    }
-
-    let san = san.strip_suffix('.').unwrap_or(san);
-    let host = host.strip_suffix('.').unwrap_or(host);
-    let Some(suffix) = san.strip_prefix("*.") else {
-        return san.eq_ignore_ascii_case(host);
-    };
-
-    // At least two labels, so *.com never matches
-    let labels = suffix.split('.');
-    if labels.clone().count() < 2 || labels.clone().any(str::is_empty) {
-        return false;
-    }
-    host.split_once('.')
-        .is_some_and(|(first, rest)| !first.is_empty() && rest.eq_ignore_ascii_case(suffix))
 }
 
 enum Severity {

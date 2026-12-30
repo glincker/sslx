@@ -1,0 +1,31 @@
+# Copy to .github/workflows/certificates.yml in your repository.
+name: Certificates
+
+on:
+  pull_request:
+  schedule:
+    - cron: '0 6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Replace main with a release tag or commit SHA.
+      - name: Check certificate files against the policy
+        uses: glincker/sslx@v0.6.0
+        with:
+          args: |
+            check
+            certs/server.pem
+            --policy
+            policy.json
+
+      - name: Check live hosts
+        run: sslx scan example.com api.example.com --policy policy.json

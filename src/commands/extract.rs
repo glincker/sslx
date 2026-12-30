@@ -1,53 +1,38 @@
-use anyhow::{bail, Context, Result};
+use anyhow::Result;
 use std::path::Path;
 
-use crate::output::util::{der_to_pem, print_status};
+use crate::cert::pkcs12;
+use crate::error::{Error, ErrorCode, ResultExt};
+use crate::output::util::{der_to_pem, ensure_writable, print_status, write_output};
 use crate::output::{box_chars, colors};
 
 pub fn run(
     input: &str,
     password: Option<&str>,
     out_dir: &str,
+    force: bool,
     json: bool,
     no_color: bool,
 ) -> Result<i32> {
     let use_color = !no_color && !json && colors::should_color();
 
-    let data = std::fs::read(input).with_context(|| format!("Failed to read: {}", input))?;
+    let data =
+        std::fs::read(input).map_err(|e| Error::read(format!("Failed to read: {}", input), e))?;
     let pass = password.unwrap_or("");
 
-    let p12 =
-        p12::PFX::parse(&data).map_err(|e| anyhow::anyhow!("Failed to parse PKCS12: {:?}", e))?;
-
-    let bags = p12.bags(pass).map_err(|e| {
-        anyhow::anyhow!(
-            "Failed to decrypt PKCS12: {:?}\n\
-             Hint: Check the password. Use --password to specify it.",
-            e
-        )
-    })?;
+    let pkcs12::Contents { certs, has_key } = pkcs12::read(&data, pass)?;
 
     let out = Path::new(out_dir);
-    std::fs::create_dir_all(out)
-        .with_context(|| format!("Failed to create output directory: {}", out_dir))?;
+    std::fs::create_dir_all(out).or_code(ErrorCode::WriteFailed, || {
+        format!("Failed to create output directory: {}", out_dir)
+    })?;
 
-    let mut certs: Vec<Vec<u8>> = Vec::new();
-    let mut has_key = false;
-
-    for bag in &bags {
-        match &bag.bag {
-            p12::SafeBagKind::CertBag(p12::CertBag::X509(cert_der)) => {
-                certs.push(cert_der.clone());
-            }
-            p12::SafeBagKind::Pkcs8ShroudedKeyBag(_) => {
-                has_key = true;
-            }
-            _ => {}
-        }
+    // Check both before writing either.
+    if !certs.is_empty() {
+        ensure_writable(&out.join("cert.pem"), false, force)?;
     }
-
-    if certs.is_empty() {
-        bail!("No certificates found in PKCS12 file");
+    if certs.len() > 1 {
+        ensure_writable(&out.join("chain.pem"), false, force)?;
     }
 
     let mut written_files = Vec::new();
@@ -56,7 +41,7 @@ pub fn run(
     if let Some(cert_der) = certs.first() {
         let cert_pem = der_to_pem(cert_der, "CERTIFICATE");
         let path = out.join("cert.pem");
-        std::fs::write(&path, &cert_pem)?;
+        write_output(&path, cert_pem.as_bytes(), false, force)?;
         written_files.push(("cert.pem".to_string(), "Leaf certificate".to_string()));
     }
 
@@ -67,7 +52,7 @@ pub fn run(
             chain_pem.push_str(&der_to_pem(cert_der, "CERTIFICATE"));
         }
         let path = out.join("chain.pem");
-        std::fs::write(&path, &chain_pem)?;
+        write_output(&path, chain_pem.as_bytes(), false, force)?;
         written_files.push((
             "chain.pem".to_string(),
             format!("{} intermediate certificate(s)", certs.len() - 1),
@@ -89,7 +74,7 @@ pub fn run(
             "total_certs": certs.len(),
             "has_private_key": has_key,
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let msg = format!("Extracted {} certificate(s)", certs.len());
         print_status(box_chars::CHECK, &msg, colors::BOLD_GREEN, use_color);

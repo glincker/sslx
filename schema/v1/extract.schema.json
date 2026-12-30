@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/extract.schema.json",
+  "title": "sslx extract --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "input",
+    "output_dir",
+    "files",
+    "total_certs",
+    "has_private_key"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "input": {
+      "type": "string"
+    },
+    "output_dir": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "description"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "total_certs": {
+      "type": "integer"
+    },
+    "has_private_key": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sslx": {
+      "command": "sslx",
+      "args": ["mcp"],
+      "env": {
+        "SSLX_MCP_ROOT": "/absolute/path/to/your/project"
+      }
+    }
+  }
+}

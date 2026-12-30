@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/expiry.schema.json",
+  "title": "sslx expiry --json",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "schema_version",
+      "host",
+      "subject",
+      "expires",
+      "days_remaining",
+      "status",
+      "error",
+      "error_code",
+      "hint"
+    ],
+    "properties": {
+      "schema_version": {
+        "const": 1
+      },
+      "host": {
+        "type": "string"
+      },
+      "subject": {
+        "type": "string"
+      },
+      "expires": {
+        "type": "string"
+      },
+      "days_remaining": {
+        "type": "integer"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "Ok",
+          "Warning",
+          "Critical",
+          "Expired",
+          "Error"
+        ]
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "error_code": {
+        "enum": [
+          "usage",
+          "invalid_argument",
+          "unsupported",
+          "file_not_found",
+          "read_failed",
+          "write_failed",
+          "key_exists",
+          "invalid_input",
+          "pkcs12_failed",
+          "dns_failed",
+          "connect_failed",
+          "timeout",
+          "tls_handshake_failed",
+          "certificate_untrusted",
+          "cert_expired",
+          "cert_not_yet_valid",
+          "untrusted_issuer",
+          "bad_signature",
+          "invalid_chain",
+          "unknown_format",
+          "internal",
+          null
+        ]
+      },
+      "hint": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    }
+  }
+}

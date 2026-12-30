@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use anyhow::{Context, Result};
 use rustls::pki_types::{CertificateDer, TrustAnchor, UnixTime};
 use webpki::{
     anchor_from_trusted_cert, EndEntityCert, Error, ExtendedKeyUsageValidator, KeyPurposeIdIter,
@@ -10,29 +9,35 @@ use x509_parser::prelude::{FromDer, X509Certificate};
 
 use crate::cert::parser::{parse_pem_blocks, parse_pem_certs};
 use crate::cert::CertInfo;
+use crate::error::{self, ErrorCode};
 
 pub struct VerifyResult {
     pub valid: bool,
     pub error: Option<String>,
     pub chain_length: usize,
     pub hint: Option<String>,
+    /// Why validation failed, unset when valid.
+    pub code: Option<ErrorCode>,
 }
 
-pub fn verify_chain(cert_path: &str, ca_path: &str) -> Result<VerifyResult> {
-    let cert_data =
-        std::fs::read(cert_path).with_context(|| format!("can't read {}", cert_path))?;
-    let ca_data = std::fs::read(ca_path).with_context(|| format!("can't read {}", ca_path))?;
+pub fn verify_chain(cert_path: &str, ca_path: &str) -> error::Result<VerifyResult> {
+    let read = |path: &str| {
+        std::fs::read(path).map_err(|e| error::Error::read(format!("can't read {}", path), e))
+    };
+    let cert_data = read(cert_path)?;
+    let ca_data = read(ca_path)?;
 
-    let certs =
-        parse_pem_certs(&cert_data).with_context(|| format!("bad certificate: {}", cert_path))?;
+    let certs = parse_pem_certs(&cert_data)
+        .map_err(|e| e.context(format!("bad certificate: {}", cert_path)))?;
     let ca_certs =
-        parse_pem_certs(&ca_data).with_context(|| format!("bad CA bundle: {}", ca_path))?;
+        parse_pem_certs(&ca_data).map_err(|e| e.context(format!("bad CA bundle: {}", ca_path)))?;
 
     if certs.is_empty() {
         return Ok(VerifyResult {
             valid: false,
             error: Some("No certificates found in file".to_string()),
             chain_length: 0,
+            code: Some(ErrorCode::InvalidInput),
             hint: Some("Check that the file contains a valid PEM certificate".to_string()),
         });
     }
@@ -50,6 +55,7 @@ pub fn verify_chain(cert_path: &str, ca_path: &str) -> Result<VerifyResult> {
                 cert.subject, cert.not_after, days
             )),
             chain_length,
+            code: Some(ErrorCode::CertExpired),
             hint: Some(
                 "Check if the server's certificate has been renewed.\n\
                  Use `sslx connect <host>` to fetch the current certificate."
@@ -72,6 +78,7 @@ pub fn verify_chain(cert_path: &str, ca_path: &str) -> Result<VerifyResult> {
                 cert.not_before
             )),
             chain_length,
+            code: Some(ErrorCode::CertNotYetValid),
             hint: Some(
                 "Check your system clock, or wait until the validity period begins.".to_string(),
             ),
@@ -83,11 +90,13 @@ pub fn verify_chain(cert_path: &str, ca_path: &str) -> Result<VerifyResult> {
 
     if let Err(err) = validate_path(&ders, &ca_ders) {
         let supplied: Vec<&CertInfo> = certs.iter().chain(&ca_certs).collect();
+        let code = code_for(&err);
         let (error, hint) = describe(err, cert, &supplied, ca_path);
         return Ok(VerifyResult {
             valid: false,
             error: Some(error),
             chain_length,
+            code: Some(code),
             hint: Some(hint),
         });
     }
@@ -97,6 +106,7 @@ pub fn verify_chain(cert_path: &str, ca_path: &str) -> Result<VerifyResult> {
         error: None,
         chain_length,
         hint: None,
+        code: None,
     })
 }
 
@@ -237,6 +247,16 @@ fn parse(der: &[u8]) -> Result<X509Certificate<'_>, Error> {
 
 fn is_self_issued(der: &[u8]) -> bool {
     parse(der).is_ok_and(|c| c.subject().as_raw() == c.issuer().as_raw())
+}
+
+fn code_for(err: &Error) -> ErrorCode {
+    match err {
+        Error::UnknownIssuer | Error::CaUsedAsEndEntity => ErrorCode::UntrustedIssuer,
+        Error::InvalidSignatureForPublicKey => ErrorCode::BadSignature,
+        Error::CertExpired { .. } => ErrorCode::CertExpired,
+        Error::CertNotValidYet { .. } => ErrorCode::CertNotYetValid,
+        _ => ErrorCode::InvalidChain,
+    }
 }
 
 /// Turns a path validation error into the reason and hint shown to the user.

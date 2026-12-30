@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/diff.schema.json",
+  "title": "sslx diff --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "left",
+    "right",
+    "identical",
+    "differences"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "left": {
+      "$ref": "#/$defs/side"
+    },
+    "right": {
+      "$ref": "#/$defs/side"
+    },
+    "identical": {
+      "type": "boolean"
+    },
+    "differences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "index",
+          "field",
+          "left",
+          "right"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "certificate",
+              "subject",
+              "issuer",
+              "serial",
+              "not_before",
+              "not_after",
+              "key_type",
+              "key_bits",
+              "sans",
+              "public_key_sha256",
+              "sha256_fingerprint",
+              "is_ca"
+            ]
+          },
+          "left": {
+            "type": [
+              "string",
+              "integer",
+              "boolean",
+              "array",
+              "null"
+            ]
+          },
+          "right": {
+            "type": [
+              "string",
+              "integer",
+              "boolean",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "side": {
+      "type": "object",
+      "required": [
+        "input",
+        "kind",
+        "certificates"
+      ],
+      "properties": {
+        "input": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "file",
+            "host"
+          ]
+        },
+        "certificates": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

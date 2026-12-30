@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/convert.schema.json",
+  "title": "sslx convert --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "input",
+    "input_format",
+    "output",
+    "output_format",
+    "size_bytes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "input": {
+      "type": "string"
+    },
+    "input_format": {
+      "type": "string"
+    },
+    "output": {
+      "type": "string"
+    },
+    "output_format": {
+      "type": "string"
+    },
+    "size_bytes": {
+      "type": "integer"
+    }
+  }
+}

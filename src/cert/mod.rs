@@ -1,5 +1,10 @@
 pub mod chain;
+pub mod guard;
+pub mod hostport;
 pub mod parser;
+pub mod pkcs12;
+pub mod policy;
+pub mod starttls;
 pub mod tls;
 
 use serde::Serialize;

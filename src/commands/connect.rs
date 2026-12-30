@@ -1,9 +1,18 @@
 use anyhow::Result;
+use serde::Serialize;
 
-use crate::cert::tls;
+use super::check::printable;
+use crate::cert::tls::{self, TlsOptions};
 use crate::output::colors;
 use crate::output::json::{JsonCert, JsonCertOutput, JsonConnectionOutput};
 use crate::output::terminal;
+
+#[derive(Serialize)]
+struct Output {
+    #[serde(flatten)]
+    connection: JsonConnectionOutput,
+    trust_error: Option<String>,
+}
 
 pub struct ConnectOptions<'a> {
     pub host: &'a str,
@@ -12,23 +21,31 @@ pub struct ConnectOptions<'a> {
     pub alpn: Option<&'a [String]>,
     pub timeout: u64,
     pub insecure: bool,
+    pub tls: &'a TlsOptions,
     pub json: bool,
     pub no_color: bool,
 }
 
 pub fn run(opts: ConnectOptions<'_>) -> Result<i32> {
-    let info = tls::connect(
+    let info = tls::connect_with(
         opts.host,
         opts.port,
         opts.sni,
         opts.alpn,
         opts.timeout,
         opts.insecure,
+        opts.tls,
     )?;
+    // --insecure lets the connection through, it must still say what was wrong
+    let trust_error = info.trust_error.clone().or_else(|| {
+        let name = opts.sni.unwrap_or(opts.host);
+        let leaf = info.peer_certs.first().filter(|_| opts.insecure)?;
+        tls::name_error(leaf, name)
+    });
     let use_color = !opts.no_color && !opts.json && colors::should_color();
 
     if opts.json {
-        let output = JsonConnectionOutput {
+        let connection = JsonConnectionOutput {
             host: info.host.clone(),
             port: info.port,
             tls_version: info.tls_version.clone(),
@@ -38,7 +55,10 @@ pub fn run(opts: ConnectOptions<'_>) -> Result<i32> {
                 certificates: info.peer_certs.iter().map(JsonCert::from).collect(),
             },
         };
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&Output {
+            connection,
+            trust_error,
+        })?;
     } else {
         println!(
             "{}",
@@ -51,6 +71,10 @@ pub fn run(opts: ConnectOptions<'_>) -> Result<i32> {
                 use_color,
             )
         );
+
+        if let Some(reason) = &trust_error {
+            println!("  warning: not trusted: {}\n", printable(reason));
+        }
 
         let total = info.peer_certs.len();
         for (i, cert) in info.peer_certs.iter().enumerate() {

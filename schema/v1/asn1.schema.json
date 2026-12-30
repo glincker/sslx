@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/asn1.schema.json",
+  "title": "sslx asn1 --json",
+  "type": "object",
+  "required": ["schema_version", "file", "truncated", "blocks"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "file": {
+      "type": "string"
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "length", "nodes"],
+        "properties": {
+          "label": {
+            "type": ["string", "null"]
+          },
+          "length": {
+            "type": "integer"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "offset",
+                "depth",
+                "header_length",
+                "length",
+                "class",
+                "tag",
+                "name",
+                "constructed",
+                "value"
+              ],
+              "properties": {
+                "offset": {
+                  "type": "integer"
+                },
+                "depth": {
+                  "type": "integer"
+                },
+                "header_length": {
+                  "type": "integer"
+                },
+                "length": {
+                  "type": "integer"
+                },
+                "class": {
+                  "enum": ["universal", "application", "context", "private"]
+                },
+                "tag": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "constructed": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "type": ["string", "null"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

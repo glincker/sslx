@@ -1,9 +1,10 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, SanType};
 use std::path::Path;
 
-use crate::output::util::ensure_key_writable;
+use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::util::print_status;
+use crate::output::util::{ensure_writable, write_output};
 use crate::output::{box_chars, colors};
 
 pub fn run(
@@ -27,7 +28,8 @@ pub fn run(
     // SANs
     let mut san_types = Vec::new();
     san_types.push(SanType::DnsName(
-        cn.try_into().context("Invalid CN for SAN")?,
+        cn.try_into()
+            .or_code(ErrorCode::InvalidArgument, || "Invalid CN for SAN")?,
     ));
     for san in sans {
         if let Ok(ip) = san.parse::<std::net::IpAddr>() {
@@ -44,11 +46,14 @@ pub fn run(
         "ec384" | "p384" => KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)?,
         "ed25519" => KeyPair::generate_for(&rcgen::PKCS_ED25519)?,
         other => {
-            anyhow::bail!(
-                "Unsupported key type: '{}'\n\
-                 Supported types: ec256 (default), ec384, ed25519",
-                other
-            );
+            anyhow::bail!(Error::new(
+                ErrorCode::InvalidArgument,
+                format!(
+                    "Unsupported key type: '{}'\n\
+                     Supported types: ec256 (default), ec384, ed25519",
+                    other
+                ),
+            ));
         }
     };
 
@@ -60,13 +65,14 @@ pub fn run(
     let csr_path = out.join("csr.pem");
     let key_path = out.join("key.pem");
 
-    ensure_key_writable(&key_path, force)?;
+    ensure_writable(&key_path, true, force)?;
+    ensure_writable(&csr_path, false, force)?;
 
-    let csr_pem = csr.pem().context("Failed to serialize CSR as PEM")?;
-    std::fs::write(&csr_path, csr_pem)
-        .with_context(|| format!("Failed to write {}", csr_path.display()))?;
-    std::fs::write(&key_path, key_pair.serialize_pem())
-        .with_context(|| format!("Failed to write {}", key_path.display()))?;
+    let csr_pem = csr
+        .pem()
+        .or_code(ErrorCode::Internal, || "Failed to serialize CSR as PEM")?;
+    write_output(&csr_path, csr_pem.as_bytes(), false, force)?;
+    write_output(&key_path, key_pair.serialize_pem().as_bytes(), true, force)?;
 
     let all_sans: Vec<String> = std::iter::once(cn.to_string())
         .chain(sans.iter().cloned())
@@ -80,7 +86,7 @@ pub fn run(
             "sans": all_sans,
             "key_type": key_type,
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         print_status(
             box_chars::CHECK,
