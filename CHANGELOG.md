@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 - `generate` and `csr` no longer overwrite an existing `key.pem` unless `--force` is given
 - `connect`, `grade` and `expiry` fail with an error when the TLS handshake fails (untrusted certificate without `--insecure`, or a non-TLS peer) instead of reporting an empty chain
 - `grade` reports chain trust and gives an F to chains that do not lead to a public root
