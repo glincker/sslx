@@ -60,19 +60,15 @@ pub fn connect(
     let config = Arc::new(config);
 
     // TCP connect with timeout
-    let addr = format!("{}:{}", host, port);
-    let tcp = TcpStream::connect_timeout(
-        &addr.parse().or_else(|_| {
-            // Try DNS resolution
-            use std::net::ToSocketAddrs;
-            addr.to_socket_addrs()
-                .ok()
-                .and_then(|mut addrs| addrs.next())
-                .ok_or_else(|| anyhow::anyhow!("DNS resolution failed"))
-        })?,
-        Duration::from_secs(timeout_secs),
-    )
-    .with_context(|| format!("connection refused: {}:{}", host, port))?;
+    use std::net::ToSocketAddrs;
+    // The tuple form handles IPv6 literals as well as names
+    let addr = (host, port)
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut addrs| addrs.next())
+        .ok_or_else(|| anyhow::anyhow!("DNS resolution failed"))?;
+    let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(timeout_secs))
+        .with_context(|| format!("connection refused: {}:{}", host, port))?;
 
     tcp.set_read_timeout(Some(Duration::from_secs(timeout_secs)))?;
     tcp.set_write_timeout(Some(Duration::from_secs(timeout_secs)))?;

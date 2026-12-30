@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- IPv6 addresses now parse correctly: `::1`, `[::1]` and `[::1]:443` work with host commands
+
 ## 0.5.0
 - `generate` and `csr` no longer overwrite an existing `key.pem` unless `--force` is given
 - `connect`, `grade` and `expiry` fail with an error when the TLS handshake fails (untrusted certificate without `--insecure`, or a non-TLS peer) instead of reporting an empty chain

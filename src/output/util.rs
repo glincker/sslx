@@ -2,12 +2,7 @@ use crate::output::colors;
 
 /// Parse "host:port" or just "host" (defaults to 443)
 pub fn parse_host_port(input: &str) -> (String, u16) {
-    if let Some((host, port_str)) = input.rsplit_once(':') {
-        if let Ok(port) = port_str.parse::<u16>() {
-            return (host.to_string(), port);
-        }
-    }
-    (input.to_string(), 443)
+    crate::cert::hostport::split(input)
 }
 
 pub fn base64_encode(data: &[u8]) -> String {
