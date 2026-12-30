@@ -2,7 +2,7 @@
 //! 2026-07-28 revision and clients that still open with `initialize`.
 
 use std::io::{self, BufRead, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::net::ToSocketAddrs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 
+use crate::cert::guard::{self, blocked};
 use crate::cert::hostport;
 
 const MODERN_VERSION: &str = "2026-07-28";
@@ -412,8 +413,7 @@ fn regular_file(path: String, limits: &Limits) -> Result<String> {
 }
 
 /// Refuses targets that resolve to a blocked address, within one shared timeout.
-/// Gap: the child resolves the name again, so a hostile DNS server can answer
-/// differently there (rebinding). Only a check at dial time can close that.
+/// This is the early refusal; the child checks again at dial time (see `guard`).
 fn check_targets(targets: &[String], limits: &Limits) -> Result<()> {
     let deadline = Instant::now() + limits.timeout;
     for target in targets {
@@ -443,69 +443,12 @@ fn check_targets(targets: &[String], limits: &Limits) -> Result<()> {
     Ok(())
 }
 
-/// Link-local and cloud metadata always; internal ranges when asked.
-fn blocked(ip: IpAddr, block_private: bool) -> bool {
-    match ip {
-        IpAddr::V4(ip) => blocked_v4(ip, block_private),
-        IpAddr::V6(ip) => {
-            blocked_v6(ip, block_private)
-                || embedded_v4(ip).is_some_and(|v4| blocked_v4(v4, block_private))
-        }
-    }
-}
-
-fn blocked_v4(ip: Ipv4Addr, block_private: bool) -> bool {
-    // Metadata endpoints outside 169.254/16: Alibaba, Azure, Oracle classic.
-    const METADATA: [Ipv4Addr; 3] = [
-        Ipv4Addr::new(100, 100, 100, 200),
-        Ipv4Addr::new(168, 63, 129, 16),
-        Ipv4Addr::new(192, 0, 0, 192),
-    ];
-    let [a, b, ..] = ip.octets();
-    let internal = ip.is_private()
-        || ip.is_loopback()
-        || ip.is_multicast()
-        || a == 0
-        || a >= 240
-        || (a == 100 && (64..128).contains(&b))
-        || (a == 198 && (18..20).contains(&b));
-    ip.is_link_local() || METADATA.contains(&ip) || (block_private && internal)
-}
-
-fn blocked_v6(ip: Ipv6Addr, block_private: bool) -> bool {
-    // AWS instance metadata and pod identity, then Google.
-    const METADATA: [Ipv6Addr; 3] = [
-        Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254),
-        Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x23),
-        Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254),
-    ];
-    let first = ip.segments()[0];
-    let internal = ip.is_loopback()
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || first & 0xfe00 == 0xfc00
-        || first & 0xffc0 == 0xfec0;
-    first & 0xffc0 == 0xfe80 || METADATA.contains(&ip) || (block_private && internal)
-}
-
-/// IPv4 carried in mapped, compatible, NAT64 and 6to4 addresses.
-fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
-    let o = ip.octets();
-    let tail = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
-    match ip.segments() {
-        [0, 0, 0, 0, 0, 0xffff, ..] | [0x64, 0xff9b, 0, 0, 0, 0, ..] => Some(tail),
-        // `::` and `::1` are IPv6 addresses of their own.
-        [0, 0, 0, 0, 0, 0, ..] if u32::from(tail) > 1 => Some(tail),
-        [0x2002, ..] => Some(Ipv4Addr::new(o[2], o[3], o[4], o[5])),
-        _ => None,
-    }
-}
-
 /// Runs this binary with no shell and no access to the protocol streams.
 fn execute(args: &[String], limits: &Limits) -> Result<(String, bool)> {
     let exe = std::env::current_exe().context("cannot locate the sslx binary")?;
     let mut child = Command::new(exe)
         .args(args)
+        .env(guard::ENV, guard::child_value(limits.block_private))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -1,7 +1,7 @@
 //! Saves the certificate chain a server presents, trusted or not.
 
 use std::io::Write;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::ToSocketAddrs;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, RootCertStore, SignatureScheme};
 use serde_json::json;
 
+use crate::cert::guard;
 use crate::cert::parser::{parse_der_cert, sha256_of};
 use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::util::der_to_pem;
@@ -104,7 +105,7 @@ fn presented_chain(host: &str, port: u16, timeout: Duration) -> Result<Chain> {
         .ok()
         .and_then(|mut addrs| addrs.next())
         .ok_or_else(|| Error::new(ErrorCode::DnsFailed, "DNS resolution failed"))?;
-    let tcp = TcpStream::connect_timeout(&addr, timeout).map_err(|e| {
+    let tcp = guard::connect(&addr, timeout).map_err(|e| {
         let code = if e.kind() == std::io::ErrorKind::TimedOut {
             ErrorCode::Timeout
         } else {

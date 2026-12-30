@@ -318,6 +318,46 @@ enum Commands {
         file: String,
     },
 
+    /// Compare the certificates of two hosts or files
+    Diff {
+        /// First host, host:port or certificate file
+        left: String,
+
+        /// Second host, host:port or certificate file
+        right: String,
+    },
+
+    /// Verify a JWT signature
+    Jwt {
+        /// Token, or - to read stdin
+        token: String,
+
+        /// Public key (PEM) or JWKS file
+        #[arg(long)]
+        key: String,
+    },
+
+    /// Translate an openssl command into the sslx one
+    Openssl {
+        /// The openssl arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// Turn scan JSON into a self-contained HTML report
+    Report {
+        /// File from `sslx scan --json`
+        input: String,
+
+        /// Output HTML file
+        #[arg(short, long)]
+        out: String,
+
+        /// Earlier scan to show changes against
+        #[arg(long)]
+        previous: Option<String>,
+    },
+
     /// Generate man page
     #[command(hide = true)]
     Manpage,
@@ -527,6 +567,16 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             cli.no_color,
         ),
         Commands::Mcp => commands::mcp::run(),
+        Commands::Diff { left, right } => {
+            commands::diff::run(&left, &right, cli.json, cli.no_color)
+        }
+        Commands::Jwt { token, key } => commands::jwt::run(&token, &key, cli.json),
+        Commands::Openssl { args } => commands::openssl::run(&args, cli.json),
+        Commands::Report {
+            input,
+            out,
+            previous,
+        } => commands::report::run(&input, &out, previous.as_deref(), cli.json),
         Commands::Doctor { host } => {
             let (host, port) = parse_host_port(&host);
             commands::doctor::run(&host, port, cli.json, cli.no_color)

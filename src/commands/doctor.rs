@@ -1,12 +1,13 @@
 //! Staged connection diagnosis: each stage has a status, a stable code and a fix.
 
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::str::FromStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use serde::Serialize;
 
+use crate::cert::guard;
 use crate::cert::hostport::hostname_matches as name_matches;
 use crate::cert::tls::{self, TlsConnectionInfo};
 use crate::cert::{CertInfo, KeyType};
@@ -172,7 +173,7 @@ fn connection_stages(host: &str, port: u16, limits: &Limits, stages: &mut Vec<St
 }
 
 fn tcp_stage(address: SocketAddr, timeout_secs: u64) -> Stage {
-    match TcpStream::connect_timeout(&address, Duration::from_secs(timeout_secs)) {
+    match guard::connect(&address, Duration::from_secs(timeout_secs)) {
         Ok(_) => pass("tcp", format!("Connected to {address}")),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => fail(
             "tcp",
@@ -182,6 +183,12 @@ fn tcp_stage(address: SocketAddr, timeout_secs: u64) -> Stage {
                 "Allow inbound TCP {} in the firewall or security group.",
                 address.port()
             ),
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => fail(
+            "tcp",
+            ErrorCode::ConnectFailed,
+            format!("Cannot connect to {address}: {e}"),
+            "Check SSLX_DIAL_GUARD, or the local firewall policy.",
         ),
         Err(e) => fail(
             "tcp",

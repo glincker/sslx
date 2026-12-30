@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/jwt.schema.json",
+  "title": "sslx jwt --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "valid",
+    "signature_valid",
+    "alg",
+    "kid",
+    "key_source",
+    "exp",
+    "nbf",
+    "reason",
+    "error"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "valid": {
+      "type": "boolean"
+    },
+    "signature_valid": {
+      "type": "boolean"
+    },
+    "alg": {
+      "type": "string"
+    },
+    "kid": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "key_source": {
+      "enum": [
+        "pem",
+        "jwks"
+      ]
+    },
+    "exp": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "nbf": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "reason": {
+      "enum": [
+        "alg_not_allowed",
+        "unsupported_header",
+        "no_matching_key",
+        "bad_signature",
+        "invalid_claim",
+        "expired",
+        "not_yet_valid",
+        null
+      ]
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

@@ -119,7 +119,7 @@ fn schema_describes_commands_and_flags() {
         .iter()
         .map(|f| &f["long"])
         .collect();
-    assert_eq!(flags, ["--from", "--concurrency", "--policy"]);
+    assert_eq!(flags, ["--from", "--concurrency", "--policy", "--format"]);
     fails(d, ErrorCode::InvalidArgument, &["schema", "nope"]);
 }
 

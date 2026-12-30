@@ -1,4 +1,5 @@
 pub mod chain;
+pub mod guard;
 pub mod hostport;
 pub mod parser;
 pub mod pkcs12;

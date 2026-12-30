@@ -75,7 +75,7 @@ It runs as a non-root user (uid 65532), so mounted files must be readable by tha
 
 `sslx mcp` serves the Model Context Protocol over stdio. Add [`examples/mcp-client.json`](../examples/mcp-client.json) to your client's MCP configuration, with `sslx` on the client's `PATH`.
 
-File arguments must resolve under `SSLX_MCP_ROOT`, by default the working directory. Link-local and cloud metadata addresses are always refused; set `SSLX_MCP_BLOCK_PRIVATE=1` to refuse internal ranges too.
+File arguments must resolve under `SSLX_MCP_ROOT`, by default the working directory. Link-local and cloud metadata addresses are always refused; set `SSLX_MCP_BLOCK_PRIVATE=1` to refuse internal ranges too. The rule is checked again on the address each tool actually connects to (`SSLX_DIAL_GUARD`, set by `mcp` for its child commands), so DNS rebinding does not get past it.
 
 To use the Docker image instead:
 

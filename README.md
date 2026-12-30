@@ -140,6 +140,41 @@ sslx asn1 chain.pem                      # DER tree of a PEM or DER file
 
 `SSLX_FETCH_TIMEOUT` (10 seconds) bounds `fetch`. `SSLX_ASN1_MAX_BYTES` (1048576), `SSLX_ASN1_MAX_DEPTH` (32) and `SSLX_ASN1_MAX_NODES` (10000) bound `asn1`.
 
+## Compare two chains
+
+```bash
+sslx diff old.pem new.pem
+sslx diff example.com staging.example.com:8443
+```
+
+Exit code 1 if they differ. Trust is not enforced, so untrusted chains can be compared. `SSLX_DIFF_TIMEOUT` (10 seconds) bounds each connection.
+
+## Verify a JWT
+
+```bash
+sslx jwt "$TOKEN" --key public.pem
+echo "$TOKEN" | sslx jwt - --key jwks.json
+```
+
+Accepts RS256, RS384, RS512, PS256, ES256, ES384 and EdDSA. `none` and HMAC are refused, and keys embedded in the token are ignored. Exit code 0 valid, 1 expired or not yet valid, 3 not authentic. A token without `exp` does not expire. Issuer and audience are not checked. `SSLX_JWT_LEEWAY_SECS` (0) allows clock skew.
+
+## Translate openssl commands
+
+```bash
+sslx openssl x509 -in cert.pem -noout -text   # sslx inspect cert.pem
+```
+
+Only prints, nothing is run. Covers `x509`, `s_client`, `verify`, `req`, `pkcs12` and `asn1parse`. Flags without an equivalent are refused with exit code 1.
+
+## HTML fleet report
+
+```bash
+sslx scan --from hosts.txt --json > today.json
+sslx report today.json --out report.html --previous yesterday.json
+```
+
+The page is self-contained and runs no script. `--out` is overwritten.
+
 ## Private CAs, mutual TLS and STARTTLS
 
 ```bash
@@ -170,6 +205,7 @@ See [docs/integrations.md](docs/integrations.md#policy-files) for the policy for
 
 | Env var | Default | Limit |
 |---|---|---|
+| `SSLX_DIAL_GUARD` | unset | Any command: `metadata` or `private` refuses those addresses when dialling. `mcp` sets it for the commands it runs |
 | `SSLX_MCP_ROOT` | working directory | File arguments must resolve under it |
 | `SSLX_MCP_BLOCK_PRIVATE` | off | Also refuse loopback, private and other internal addresses |
 | `SSLX_MCP_TIMEOUT_SECS` | 30 | Time per tool call |
@@ -269,6 +305,7 @@ Tells you exactly what's wrong if it fails, with hints on how to fix it.
 | Cert+key match | `diff <(openssl x509 -noout -modulus -in cert.pem) <(openssl rsa -noout -modulus -in key.pem)` | `sslx match cert.pem key.pem` |
 | TLS grade | (go to ssllabs.com) | `sslx grade host` |
 | Decode JWT | (go to jwt.io) | `sslx decode <token>` |
+| Verify JWT | (go to jwt.io) | `sslx jwt <token> --key public.pem` |
 
 ## JSON output
 

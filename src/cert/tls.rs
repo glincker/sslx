@@ -3,10 +3,10 @@ use rustls::client::WebPkiServerVerifier;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::RootCertStore;
-use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::cert::guard;
 use crate::cert::parser::parse_der_cert;
 use crate::cert::starttls::{self, Protocol};
 use crate::cert::CertInfo;
@@ -186,7 +186,7 @@ pub fn connect_with(
         .and_then(|mut addrs| addrs.next())
         .ok_or_else(|| Error::new(ErrorCode::DnsFailed, "DNS resolution failed"))?;
     let timeout = Duration::from_secs(timeout_secs);
-    let tcp = TcpStream::connect_timeout(&socket_addr, timeout).map_err(|e| {
+    let tcp = guard::connect(&socket_addr, timeout).map_err(|e| {
         let code = if e.kind() == std::io::ErrorKind::TimedOut {
             ErrorCode::Timeout
         } else {

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- New `report <scan.json> --out <file.html> [--previous <old.json>]` writes a self-contained HTML fleet report with what changed since an earlier scan
+- New `openssl <args>` prints the `sslx` command for common `openssl` invocations without running anything. Exit code 1 if there is no equivalent
+- New `jwt <token> --key <pem|jwks>` verifies a signature and `exp`/`nbf` (RS256, RS384, RS512, PS256, ES256, ES384, EdDSA). `none` and HMAC are refused. Exit code 1 outside the validity period, 3 if not authentic. `SSLX_JWT_LEEWAY_SECS` allows clock skew
+- New `diff <a> <b>` compares the certificate chains of two hosts or files field by field. Exit code 1 if they differ. `SSLX_DIFF_TIMEOUT` sets the timeout in seconds (default 10)
+- Security: the `mcp` address block is now enforced on the address actually dialled, so a name that resolves differently the second time (DNS rebinding) cannot get past it. `SSLX_DIAL_GUARD=metadata|private` applies the same rule to any command
 - New `fetch <host> [--out file]` saves the certificate chain a server presents, trusted or not, and never overwrites a file. `SSLX_FETCH_TIMEOUT` sets the timeout in seconds (default 10)
 - New `asn1 <file>` prints the DER structure without showing key material, bounded by `SSLX_ASN1_MAX_BYTES`, `SSLX_ASN1_MAX_DEPTH` and `SSLX_ASN1_MAX_NODES`
 - New `doctor <host>` diagnoses a TLS server stage by stage and says how to fix each problem. Exit code 1 if a stage fails. Tunable with `SSLX_DOCTOR_TIMEOUT_SECS`, `SSLX_DOCTOR_WARN_DAYS` and `SSLX_DOCTOR_MIN_RSA_BITS`
