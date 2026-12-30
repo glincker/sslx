@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, SanType};
 use std::path::Path;
 
+use crate::output::util::ensure_key_writable;
 use crate::output::util::print_status;
 use crate::output::{box_chars, colors};
 
@@ -10,6 +11,7 @@ pub fn run(
     sans: &[String],
     key_type: &str,
     out_dir: &str,
+    force: bool,
     json: bool,
     no_color: bool,
 ) -> Result<i32> {
@@ -57,6 +59,8 @@ pub fn run(
     let out = Path::new(out_dir);
     let csr_path = out.join("csr.pem");
     let key_path = out.join("key.pem");
+
+    ensure_key_writable(&key_path, force)?;
 
     let csr_pem = csr.pem().context("Failed to serialize CSR as PEM")?;
     std::fs::write(&csr_path, csr_pem)

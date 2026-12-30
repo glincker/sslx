@@ -526,3 +526,31 @@ fn test_decode_cert_json_is_valid_json() {
         serde_json::from_slice(&output.stdout).expect("stdout should be valid JSON");
     assert_eq!(json["certificates"][0]["subject"], "CN=decodejson.test");
 }
+
+#[test]
+fn test_existing_key_is_not_overwritten_without_force() {
+    let dir = tempfile::tempdir().expect("failed to create temp dir");
+    let key = dir.path().join("key.pem");
+    std::fs::write(&key, "keep me").expect("failed to write");
+
+    for args in [["generate", "--cn", "a.test"], ["csr", "--cn", "a.test"]] {
+        let status = sslx()
+            .args(args)
+            .arg("--out")
+            .arg(dir.path())
+            .output()
+            .expect("failed to run")
+            .status;
+        assert!(!status.success());
+        assert_eq!(std::fs::read_to_string(&key).unwrap(), "keep me");
+    }
+
+    let status = sslx()
+        .args(["generate", "--cn", "a.test", "--force", "--out"])
+        .arg(dir.path())
+        .output()
+        .expect("failed to run")
+        .status;
+    assert!(status.success());
+    assert_ne!(std::fs::read_to_string(&key).unwrap(), "keep me");
+}

@@ -55,3 +55,14 @@ pub fn print_status(icon: &str, msg: &str, color: &str, use_color: bool) {
         println!("\n  {} {}\n", icon, msg);
     }
 }
+
+/// A lost private key cannot be recovered, so replacing one must be asked for.
+pub fn ensure_key_writable(path: &std::path::Path, force: bool) -> anyhow::Result<()> {
+    if !force && path.exists() {
+        anyhow::bail!(
+            "{} already exists, pass --force to overwrite it",
+            path.display()
+        );
+    }
+    Ok(())
+}
