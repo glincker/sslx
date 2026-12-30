@@ -1,0 +1,38 @@
+name: Stale
+
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/stale@v11
+        with:
+          days-before-issue-stale: 120
+          days-before-issue-close: 30
+          days-before-pr-stale: 60
+          days-before-pr-close: 30
+          stale-issue-label: stale
+          stale-pr-label: stale
+          exempt-issue-labels: security,help wanted,good first issue,bug
+          exempt-pr-labels: security,help wanted,good first issue
+          exempt-all-milestones: true
+          exempt-all-assignees: true
+          exempt-draft-pr: true
+          stale-issue-message: >-
+            This issue has had no activity for a while. If it still matters, leave a
+            comment and it stays open. Otherwise it will be closed in 30 days.
+          stale-pr-message: >-
+            This pull request has had no activity for a while. Push a commit or leave a
+            comment to keep it open. Otherwise it will be closed in 30 days.
+          close-issue-message: Closed after no activity. Comment or open a new issue if it still applies.
+          close-pr-message: Closed after no activity. You are welcome to reopen it.

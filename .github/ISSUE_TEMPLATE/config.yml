@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/glincker/sslx/security/advisories/new
+    about: Report privately. Please do not open a public issue.
   - name: Questions
     url: https://github.com/glincker/sslx/discussions/categories/q-a
     about: Ask questions in Discussions

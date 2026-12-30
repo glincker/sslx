@@ -4,5 +4,5 @@
 
 ## Checklist
 - [ ] `cargo test` passes
-- [ ] `cargo clippy` clean
+- [ ] `cargo clippy --all-targets -- -D warnings` clean
 - [ ] `cargo fmt` applied

@@ -17,9 +17,9 @@ A single binary that handles certs, TLS connections, and all the stuff you norma
 cargo install sslx
 ```
 
-Prebuilt binaries on the [releases page](https://github.com/glincker/sslx/releases).
+Prebuilt binaries for Linux (x86_64, aarch64), macOS (Intel, Apple Silicon) and Windows (x86_64) are on the [releases page](https://github.com/glincker/sslx/releases).
 
-Homebrew:
+Homebrew (the tap formula can lag behind the latest release):
 ```bash
 brew install glincker/tap/sslx
 ```
@@ -29,13 +29,13 @@ Or download directly:
 # macOS (Apple Silicon)
 curl -fsSL https://github.com/glincker/sslx/releases/latest/download/sslx-macos-aarch64 -o sslx && chmod +x sslx
 
-# Linux
+# Linux (x86_64)
 curl -fsSL https://github.com/glincker/sslx/releases/latest/download/sslx-linux-x86_64 -o sslx && chmod +x sslx
 ```
 
 ## TLS grade
 
-Rate the TLS setup of any host, like SSL Labs but from your terminal:
+Get a quick grade for a host's TLS setup from your terminal. It looks at one handshake, so it is not a full server scan:
 
 ```
 $ sslx grade github.com
@@ -163,7 +163,7 @@ No more comparing modulus hashes manually.
 sslx extract bundle.p12 --password mypass --out ./certs
 ```
 
-Pulls out the leaf cert, intermediates, and key into separate PEM files.
+Writes the leaf cert and intermediates to separate PEM files. It reports whether a private key is present but does not extract it yet. PKCS12 reading currently works with legacy encryption (`openssl pkcs12 -export -legacy`), not the OpenSSL 3 default.
 
 ## Decode anything
 
@@ -231,9 +231,10 @@ sslx inspect cert.pem --json | jq '.certificates[0].sans'
 |---|---|
 | 0 | ok |
 | 1 | cert expired or expiring |
+| 2 | invalid command line arguments |
 | 3 | chain untrusted |
-| 4 | connection failed |
-| 5 | bad file |
+| 5 | `decode` could not identify the input |
+| 10 | other errors, such as a failed connection or an unreadable file |
 
 ## Benchmarks
 
@@ -255,13 +256,17 @@ sslx completions fish > ~/.config/fish/completions/sslx.fish
 
 ## Community
 
-Join the GLINR Discord to ask questions, share feedback, or talk to other users. This project has its own forum channel, #sslx.
+Ask questions in [Discussions](https://github.com/glincker/sslx/discussions/categories/q-a), or join the GLINR Discord to share feedback or talk to other users. This project has its own forum channel, #sslx.
 
 <a href="https://discord.gg/Ar5pcaZB99"><img src="https://discord.com/api/guilds/829168897080557579/widget.png?style=banner2" alt="Join the GLINR Discord" /></a>
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Bugs and feature requests go in [issues](https://github.com/glincker/sslx/issues).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Bugs and feature requests go in [issues](https://github.com/glincker/sslx/issues), questions in [Discussions](https://github.com/glincker/sslx/discussions/categories/q-a).
+
+## Security
+
+Please [report vulnerabilities privately](https://github.com/glincker/sslx/security/advisories/new), not in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 

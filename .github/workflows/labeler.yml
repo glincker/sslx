@@ -1,0 +1,17 @@
+name: Label pull requests
+
+# pull_request_target so fork PRs can be labelled. Never check out or run PR
+# code here: this token can write.
+on:
+  pull_request_target:
+
+permissions: {}
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@v7
