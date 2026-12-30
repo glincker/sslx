@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 - Security (affects 0.5.0 and earlier): private keys written by `generate`, `csr` and `convert` (from PEM or DER input) were readable by other local users under the usual umask. They are now created with mode 0600 on Unix. Run `chmod 600` on existing keys
 - Security (affects 0.5.0 and earlier): `convert`, `extract`, and the certificate and CSR outputs of `generate` and `csr` overwrote existing files without asking. No command does so now without `--force`, which `convert` and `extract` gain. Scripts that rerun them need the flag
 - Security: with `--force` the file is replaced, not written through, so a symlink is swapped for a regular file and its target is left alone. A dangling symlink is always refused

@@ -5,7 +5,7 @@
 The action at the repository root downloads a release binary, checks it against the release `SHA256SUMS`, adds `sslx` to `PATH` and, if `args` is set, runs it.
 
 ```yaml
-- uses: glincker/sslx@main # prefer a release tag or commit SHA
+- uses: glincker/sslx@v0.6.0 # prefer a release tag or commit SHA
   with:
     args: |
       check

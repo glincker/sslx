@@ -19,7 +19,7 @@ jobs:
 
       # Replace main with a release tag or commit SHA.
       - name: Check certificate files against the policy
-        uses: glincker/sslx@main
+        uses: glincker/sslx@v0.6.0
         with:
           args: |
             check
