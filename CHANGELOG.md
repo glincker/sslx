@@ -6,6 +6,7 @@
 - `grade` wildcard matching covers only the left-most label, ignores case, and rejects `*.com` style names
 - `inspect --verbose` prints policy constraint and inhibit any policy values as decimal numbers
 - A certificate expired for less than a day now reports -1 days remaining instead of 0
+- Security: `verify` now checks signatures and the full certificate chain against the `--ca` bundle. Earlier versions only compared issuer names and accepted any self-signed certificate, so re-run past checks.
 
 ## 0.4.0
 - Stdin support for inspect and decode (`cat cert.pem | sslx inspect -`)

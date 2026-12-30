@@ -22,6 +22,8 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 # TLS
 rustls = "0.23"
 webpki-roots = "1.0"
+# Certificate path validation for `verify`
+rustls-webpki = { version = "0.103", default-features = false, features = ["std", "aws-lc-rs"] }
 
 # Serialization (--json output)
 serde = { version = "1", features = ["derive"] }
