@@ -61,7 +61,18 @@ Handles PEM and DER. If the file has multiple certs (like a bundle), all are sho
 sslx verify cert.pem --ca ca-bundle.pem
 ```
 
-Checks that the cert is signed by the CA, not expired, and the chain is complete. If something is wrong, the error message tells you what to fix.
+Checks signatures, validity dates, CA constraints and path length from the first cert in the file up to a root in the `--ca` bundle. Other certs in the cert file are untrusted intermediates. A self-signed cert passes only if that exact cert is in the bundle. Failures exit with code 3.
+
+It differs from `openssl verify -CAfile` in these ways:
+
+- The system trust store is never consulted, only `--ca`.
+- A cert marked `CA:TRUE` fails as the cert being checked, unless it is self-signed and in the bundle. Note that `openssl req -x509 -CA` sets this flag by default.
+- The cert being checked and all intermediates must be X.509 v3 (v1 roots are fine).
+- RSA keys under 2048 bits and SHA-1 or MD5 signatures are rejected.
+- Some critical extensions that OpenSSL understands, such as certificate policies, are rejected.
+- At most 6 intermediates, and self-issued ones count toward path length.
+
+Revocation is not checked.
 
 ### Check if cert and key match
 

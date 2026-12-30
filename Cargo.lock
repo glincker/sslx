@@ -798,6 +798,7 @@ dependencies = [
  "p12",
  "rcgen",
  "rustls",
+ "rustls-webpki",
  "serde",
  "serde_json",
  "tempfile",

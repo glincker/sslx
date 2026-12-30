@@ -666,7 +666,7 @@ fn is_der(data: &[u8]) -> bool {
     !data.is_empty() && data[0] == 0x30
 }
 
-fn parse_pem_blocks(data: &[u8]) -> Result<Vec<Vec<u8>>> {
+pub(crate) fn parse_pem_blocks(data: &[u8]) -> Result<Vec<Vec<u8>>> {
     let text = std::str::from_utf8(data).context("PEM file contains invalid UTF-8")?;
 
     let mut blocks = Vec::new();
