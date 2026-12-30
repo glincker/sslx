@@ -1,4 +1,3 @@
-use anyhow::{Context, Result};
 use rustls::client::danger::ServerCertVerifier;
 use rustls::client::WebPkiServerVerifier;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -8,6 +7,7 @@ use std::time::Duration;
 
 use crate::cert::parser::parse_der_cert;
 use crate::cert::CertInfo;
+use crate::error::{Error, ErrorCode, Result, ResultExt};
 
 pub struct TlsConnectionInfo {
     pub host: String,
@@ -29,15 +29,19 @@ pub fn connect(
     insecure: bool,
 ) -> Result<TlsConnectionInfo> {
     let sni_name = sni.unwrap_or(host);
-    let server_name = ServerName::try_from(sni_name.to_string())
-        .map_err(|_| anyhow::anyhow!("Invalid server name: {}", sni_name))?;
+    let server_name = ServerName::try_from(sni_name.to_string()).map_err(|_| {
+        Error::new(
+            ErrorCode::InvalidArgument,
+            format!("Invalid server name: {}", sni_name),
+        )
+    })?;
 
     // Build TLS config
     let builder = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
-    .context("unsupported TLS protocol versions")?;
+    .or_code(ErrorCode::Internal, || "unsupported TLS protocol versions")?;
     let mut config = if insecure {
         builder
             .dangerous()
@@ -62,26 +66,34 @@ pub fn connect(
     // TCP connect with timeout
     use std::net::ToSocketAddrs;
     // The tuple form handles IPv6 literals as well as names
-    let addr = (host, port)
+    let socket_addr = (host, port)
         .to_socket_addrs()
         .ok()
         .and_then(|mut addrs| addrs.next())
-        .ok_or_else(|| anyhow::anyhow!("DNS resolution failed"))?;
-    let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(timeout_secs))
-        .with_context(|| format!("connection refused: {}:{}", host, port))?;
+        .ok_or_else(|| Error::new(ErrorCode::DnsFailed, "DNS resolution failed"))?;
+    let timeout = Duration::from_secs(timeout_secs);
+    let tcp = TcpStream::connect_timeout(&socket_addr, timeout).map_err(|e| {
+        let code = if e.kind() == std::io::ErrorKind::TimedOut {
+            ErrorCode::Timeout
+        } else {
+            ErrorCode::ConnectFailed
+        };
+        Error::new(code, format!("connection refused: {}:{}", host, port)).with_source(e)
+    })?;
 
-    tcp.set_read_timeout(Some(Duration::from_secs(timeout_secs)))?;
-    tcp.set_write_timeout(Some(Duration::from_secs(timeout_secs)))?;
+    tcp.set_read_timeout(Some(timeout))
+        .and_then(|()| tcp.set_write_timeout(Some(timeout)))
+        .or_code(ErrorCode::ConnectFailed, || "Failed to set socket timeout")?;
 
     // TLS handshake
     let mut conn = rustls::ClientConnection::new(config, server_name.clone())
-        .context("Failed to create TLS connection")?;
+        .or_code(ErrorCode::Internal, || "Failed to create TLS connection")?;
 
     // Fails on rejected certificates and non-TLS peers
     let mut tcp_ref = &tcp;
     while conn.is_handshaking() {
         conn.complete_io(&mut tcp_ref)
-            .context("TLS handshake failed")?;
+            .map_err(|e| Error::new(handshake_code(&e), "TLS handshake failed").with_source(e))?;
     }
 
     // Extract TLS info
@@ -129,6 +141,20 @@ pub fn connect(
     })
 }
 
+fn handshake_code(err: &std::io::Error) -> ErrorCode {
+    use std::io::ErrorKind;
+
+    let tls = err
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>());
+    match (tls, err.kind()) {
+        (Some(rustls::Error::InvalidCertificate(_)), _) => ErrorCode::CertificateUntrusted,
+        // A read timeout is WouldBlock on Unix and TimedOut on Windows
+        (None, ErrorKind::WouldBlock | ErrorKind::TimedOut) => ErrorCode::Timeout,
+        _ => ErrorCode::TlsHandshakeFailed,
+    }
+}
+
 fn public_roots() -> rustls::RootCertStore {
     rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned())
 }
@@ -147,7 +173,7 @@ fn check_trust(
         Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .build()
-    .context("can't build certificate verifier")?;
+    .or_code(ErrorCode::Internal, || "can't build certificate verifier")?;
 
     Ok(
         match verifier.verify_server_cert(leaf, intermediates, server_name, &[], UnixTime::now()) {
@@ -173,7 +199,7 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
         _server_name: &ServerName<'_>,
         _ocsp_response: &[u8],
         _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+    ) -> std::result::Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
         Ok(rustls::client::danger::ServerCertVerified::assertion())
     }
 
@@ -182,7 +208,7 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
         _message: &[u8],
         _cert: &rustls::pki_types::CertificateDer<'_>,
         _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
         Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
     }
 
@@ -191,7 +217,7 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
         _message: &[u8],
         _cert: &rustls::pki_types::CertificateDer<'_>,
         _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
         Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
     }
 

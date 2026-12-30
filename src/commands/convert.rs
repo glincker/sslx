@@ -1,7 +1,8 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use std::path::Path;
 
 use crate::cert::pkcs12;
+use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::util::{der_to_pem, print_status};
 use crate::output::{box_chars, colors};
 
@@ -16,7 +17,8 @@ pub fn run(
 ) -> Result<i32> {
     let use_color = !no_color && !json && colors::should_color();
 
-    let data = std::fs::read(input).with_context(|| format!("Failed to read: {}", input))?;
+    let data =
+        std::fs::read(input).map_err(|e| Error::read(format!("Failed to read: {}", input), e))?;
 
     let from_format = detect_format(&data, input);
     let to = to_format.to_lowercase();
@@ -31,12 +33,15 @@ pub fn run(
             (pem.into_bytes(), "pem")
         }
         ("pem", "pkcs12") | ("pem", "p12") | ("pem", "pfx") => {
-            let key_file = key_path.context(
-                "Private key required for PKCS12 conversion.\n\
-                 Usage: sslx convert cert.pem --to pkcs12 --key key.pem",
-            )?;
+            let key_file = key_path.ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidArgument,
+                    "Private key required for PKCS12 conversion.\n\
+                     Usage: sslx convert cert.pem --to pkcs12 --key key.pem",
+                )
+            })?;
             let key_data = std::fs::read(key_file)
-                .with_context(|| format!("Failed to read key: {}", key_file))?;
+                .map_err(|e| Error::read(format!("Failed to read key: {}", key_file), e))?;
             let pass = password.unwrap_or("");
             let p12 = build_pkcs12(&data, &key_data, pass)?;
             (p12, "p12")
@@ -47,15 +52,21 @@ pub fn run(
             (pem.into_bytes(), "pem")
         }
         (from, to_fmt) if from == to_fmt => {
-            bail!("Input is already in {} format", to_fmt.to_uppercase());
+            bail!(Error::new(
+                ErrorCode::InvalidArgument,
+                format!("Input is already in {} format", to_fmt.to_uppercase()),
+            ));
         }
         (from, to_fmt) => {
-            bail!(
-                "Conversion from {} to {} is not supported.\n\
-                 Supported: PEM ↔ DER, PEM ↔ PKCS12",
-                from.to_uppercase(),
-                to_fmt.to_uppercase()
-            );
+            bail!(Error::new(
+                ErrorCode::Unsupported,
+                format!(
+                    "Conversion from {} to {} is not supported.\n\
+                     Supported: PEM ↔ DER, PEM ↔ PKCS12",
+                    from.to_uppercase(),
+                    to_fmt.to_uppercase()
+                ),
+            ));
         }
     };
 
@@ -70,8 +81,9 @@ pub fn run(
         format!("{}.{}", stem, out_ext)
     };
 
-    std::fs::write(&out_path, &out_data)
-        .with_context(|| format!("Failed to write: {}", out_path))?;
+    std::fs::write(&out_path, &out_data).or_code(ErrorCode::WriteFailed, || {
+        format!("Failed to write: {}", out_path)
+    })?;
 
     if json {
         let output = serde_json::json!({
@@ -81,7 +93,7 @@ pub fn run(
             "output_format": to,
             "size_bytes": out_data.len(),
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let msg = format!(
             "Converted {} → {}",
@@ -116,7 +128,8 @@ fn detect_format(data: &[u8], filename: &str) -> String {
 }
 
 fn pem_to_der_bytes(pem_data: &[u8]) -> Result<Vec<u8>> {
-    let text = std::str::from_utf8(pem_data).context("Invalid UTF-8 in PEM file")?;
+    let text = std::str::from_utf8(pem_data)
+        .or_code(ErrorCode::InvalidInput, || "Invalid UTF-8 in PEM file")?;
     let mut base64_buf = String::new();
     let mut in_block = false;
 
@@ -127,14 +140,17 @@ fn pem_to_der_bytes(pem_data: &[u8]) -> Result<Vec<u8>> {
             base64_buf.clear();
         } else if line.starts_with("-----END ") {
             if in_block {
-                return crate::cert::parser::base64_decode_str(&base64_buf);
+                return Ok(crate::cert::parser::base64_decode_str(&base64_buf)?);
             }
         } else if in_block {
             base64_buf.push_str(line);
         }
     }
 
-    bail!("No PEM block found in input")
+    bail!(Error::new(
+        ErrorCode::InvalidInput,
+        "No PEM block found in input"
+    ))
 }
 
 fn build_pkcs12(cert_pem: &[u8], key_pem: &[u8], _password: &str) -> Result<Vec<u8>> {
@@ -142,10 +158,11 @@ fn build_pkcs12(cert_pem: &[u8], key_pem: &[u8], _password: &str) -> Result<Vec<
     let _key_der = pem_to_der_bytes(key_pem)?;
 
     // FIXME: PKCS12 export needs proper key serialization
-    bail!(
-        "PKCS12 export is not yet implemented.\n\
-         Hint: Use `openssl pkcs12 -export` for now. Coming in sslx v0.3."
+    bail!(Error::new(
+        ErrorCode::Unsupported,
+        "PKCS12 export is not yet implemented."
     )
+    .with_hint("Use `openssl pkcs12 -export` for now. Coming in sslx v0.3."))
 }
 
 fn pkcs12_to_pem(data: &[u8], password: &str) -> Result<String> {

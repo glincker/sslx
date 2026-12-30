@@ -1,6 +1,7 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::io::Read;
 
+use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::{box_chars, colors};
 
 pub fn run(input: &str, json: bool, no_color: bool) -> Result<i32> {
@@ -9,10 +10,13 @@ pub fn run(input: &str, json: bool, no_color: bool) -> Result<i32> {
     // Check if input is stdin, a file path, or inline string
     let (data, source) = if input == "-" {
         let mut buf = Vec::new();
-        std::io::stdin().read_to_end(&mut buf)?;
+        std::io::stdin()
+            .read_to_end(&mut buf)
+            .or_code(ErrorCode::ReadFailed, || "Failed to read stdin")?;
         (buf, "<stdin>".to_string())
     } else if std::path::Path::new(input).exists() {
-        let data = std::fs::read(input).with_context(|| format!("Failed to read: {}", input))?;
+        let data = std::fs::read(input)
+            .map_err(|e| Error::read(format!("Failed to read: {}", input), e))?;
         (data, input.to_string())
     } else {
         // Treat as inline string (could be base64/JWT)
@@ -22,7 +26,7 @@ pub fn run(input: &str, json: bool, no_color: bool) -> Result<i32> {
     let text = String::from_utf8_lossy(&data);
 
     // Try to detect the type
-    if text.starts_with("-----BEGIN CERTIFICATE") {
+    if text.starts_with("-----BEGIN CERTIFICATE-----") {
         return decode_as_cert(&data, &source, json, no_color, use_color, "PEM Certificate");
     }
 
@@ -66,8 +70,10 @@ pub fn run(input: &str, json: bool, no_color: bool) -> Result<i32> {
             "detected": "unknown",
             "source": source,
             "error": "Could not detect format",
+            "error_code": ErrorCode::UnknownFormat,
+            "hint": ErrorCode::UnknownFormat.hint(),
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let icon = box_chars::CROSS;
         if use_color {
@@ -113,7 +119,7 @@ fn decode_as_csr(text: &str, json: bool, use_color: bool) -> Result<i32> {
             "detected": "Certificate Signing Request (CSR)",
             "format": "PEM",
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let icon = box_chars::CHECK;
         if use_color {
@@ -150,7 +156,7 @@ fn decode_as_key(text: &str, json: bool, use_color: bool) -> Result<i32> {
             "detected": key_type,
             "format": "PEM",
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let icon = box_chars::CHECK;
         if use_color {
@@ -173,7 +179,7 @@ fn decode_as_key(text: &str, json: bool, use_color: bool) -> Result<i32> {
 fn decode_as_public_key(_text: &str, json: bool, use_color: bool) -> Result<()> {
     if json {
         let output = serde_json::json!({ "detected": "Public Key", "format": "PEM" });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let icon = box_chars::CHECK;
         if use_color {
@@ -207,7 +213,7 @@ fn decode_jwt(token: &str, json: bool, use_color: bool) -> Result<i32> {
             "header": header_json,
             "payload": payload_json,
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let icon = box_chars::CHECK;
         if use_color {

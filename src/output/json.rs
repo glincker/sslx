@@ -1,5 +1,48 @@
 use crate::cert::CertInfo;
+use crate::error::{ErrorCode, ErrorReport};
 use serde::Serialize;
+
+/// Version of the `--json` shapes in `schema/v1`. Bump only on a breaking change.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// Adds `schema_version` to an object body.
+#[derive(Serialize)]
+pub struct Versioned<T: Serialize> {
+    pub schema_version: u32,
+    #[serde(flatten)]
+    pub body: T,
+}
+
+impl<T: Serialize> Versioned<T> {
+    pub fn new(body: T) -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            body,
+        }
+    }
+}
+
+/// Prints an object as versioned JSON on stdout.
+pub fn print<T: Serialize>(body: &T) -> serde_json::Result<()> {
+    println!("{}", serde_json::to_string_pretty(&Versioned::new(body))?);
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct JsonErrorOutput<'a> {
+    pub error: &'a ErrorReport,
+}
+
+/// Prints the failure envelope. Never fails, this is the last resort.
+pub fn print_error(error: &ErrorReport) {
+    if print(&JsonErrorOutput { error }).is_err() {
+        println!(
+            "{{\"schema_version\":{},\"error\":{{\"code\":\"{}\"}}}}",
+            SCHEMA_VERSION,
+            ErrorCode::Internal
+        );
+    }
+}
 
 #[derive(Serialize)]
 pub struct JsonCertOutput {
@@ -57,6 +100,8 @@ pub struct JsonVerifyOutput {
     pub error: Option<String>,
     pub chain_length: usize,
     pub certificate: JsonCert,
+    pub error_code: Option<ErrorCode>,
+    pub hint: Option<String>,
 }
 
 #[derive(Serialize)]

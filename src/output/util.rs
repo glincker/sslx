@@ -52,12 +52,15 @@ pub fn print_status(icon: &str, msg: &str, color: &str, use_color: bool) {
 }
 
 /// A lost private key cannot be recovered, so replacing one must be asked for.
-pub fn ensure_key_writable(path: &std::path::Path, force: bool) -> anyhow::Result<()> {
+pub fn ensure_key_writable(path: &std::path::Path, force: bool) -> crate::error::Result<()> {
     if !force && path.exists() {
-        anyhow::bail!(
-            "{} already exists, pass --force to overwrite it",
-            path.display()
-        );
+        return Err(crate::error::Error::new(
+            crate::error::ErrorCode::KeyExists,
+            format!(
+                "{} already exists, pass --force to overwrite it",
+                path.display()
+            ),
+        ));
     }
     Ok(())
 }

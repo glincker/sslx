@@ -16,6 +16,8 @@ pub fn run(cert_path: &str, ca_path: &str, json: bool, no_color: bool) -> Result
             valid: result.valid,
             error: result.error.clone(),
             chain_length: result.chain_length,
+            error_code: result.code,
+            hint: result.hint.clone(),
             certificate: certs
                 .first()
                 .map(JsonCert::from)
@@ -34,7 +36,7 @@ pub fn run(cert_path: &str, ca_path: &str, json: bool, no_color: bool) -> Result
                     is_ca: false,
                 }),
         };
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let mut details = String::new();
 

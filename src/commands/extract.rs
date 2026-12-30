@@ -1,7 +1,8 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::path::Path;
 
 use crate::cert::pkcs12;
+use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::util::{der_to_pem, print_status};
 use crate::output::{box_chars, colors};
 
@@ -14,14 +15,16 @@ pub fn run(
 ) -> Result<i32> {
     let use_color = !no_color && !json && colors::should_color();
 
-    let data = std::fs::read(input).with_context(|| format!("Failed to read: {}", input))?;
+    let data =
+        std::fs::read(input).map_err(|e| Error::read(format!("Failed to read: {}", input), e))?;
     let pass = password.unwrap_or("");
 
     let pkcs12::Contents { certs, has_key } = pkcs12::read(&data, pass)?;
 
     let out = Path::new(out_dir);
-    std::fs::create_dir_all(out)
-        .with_context(|| format!("Failed to create output directory: {}", out_dir))?;
+    std::fs::create_dir_all(out).or_code(ErrorCode::WriteFailed, || {
+        format!("Failed to create output directory: {}", out_dir)
+    })?;
 
     let mut written_files = Vec::new();
 
@@ -29,7 +32,9 @@ pub fn run(
     if let Some(cert_der) = certs.first() {
         let cert_pem = der_to_pem(cert_der, "CERTIFICATE");
         let path = out.join("cert.pem");
-        std::fs::write(&path, &cert_pem)?;
+        std::fs::write(&path, &cert_pem).or_code(ErrorCode::WriteFailed, || {
+            format!("Failed to write {}", path.display())
+        })?;
         written_files.push(("cert.pem".to_string(), "Leaf certificate".to_string()));
     }
 
@@ -40,7 +45,9 @@ pub fn run(
             chain_pem.push_str(&der_to_pem(cert_der, "CERTIFICATE"));
         }
         let path = out.join("chain.pem");
-        std::fs::write(&path, &chain_pem)?;
+        std::fs::write(&path, &chain_pem).or_code(ErrorCode::WriteFailed, || {
+            format!("Failed to write {}", path.display())
+        })?;
         written_files.push((
             "chain.pem".to_string(),
             format!("{} intermediate certificate(s)", certs.len() - 1),
@@ -62,7 +69,7 @@ pub fn run(
             "total_certs": certs.len(),
             "has_private_key": has_key,
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let msg = format!("Extracted {} certificate(s)", certs.len());
         print_status(box_chars::CHECK, &msg, colors::BOLD_GREEN, use_color);

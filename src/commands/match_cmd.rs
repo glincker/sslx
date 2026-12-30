@@ -1,6 +1,7 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use crate::cert::parser::parse_cert_file;
+use crate::error::{Error, ErrorCode};
 use crate::output::util::print_status;
 use crate::output::{box_chars, colors};
 
@@ -8,10 +9,12 @@ pub fn run(cert_path: &str, key_path: &str, json: bool, no_color: bool) -> Resul
     let use_color = !no_color && !json && colors::should_color();
 
     let certs = parse_cert_file(cert_path)?;
-    let cert = certs.first().context("No certificate found in file")?;
+    let cert = certs
+        .first()
+        .ok_or_else(|| Error::new(ErrorCode::InvalidInput, "No certificate found in file"))?;
 
     let key_data = std::fs::read(key_path)
-        .with_context(|| format!("Failed to read key file: {}", key_path))?;
+        .map_err(|e| Error::read(format!("Failed to read key file: {}", key_path), e))?;
 
     let cert_pubkey_hash = &cert.public_key_sha256;
     let key_pubkey_hash = extract_pubkey_hash_from_key(&key_data)?;
@@ -26,7 +29,7 @@ pub fn run(cert_path: &str, key_path: &str, json: bool, no_color: bool) -> Resul
             "cert_key_type": cert.key_type.to_string(),
             "cert_key_bits": cert.key_bits,
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else if matches {
         let msg = format!("Certificate and key match ({})", cert.key_description());
         print_status(box_chars::CHECK, &msg, colors::BOLD_GREEN, use_color);

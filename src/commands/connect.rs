@@ -38,7 +38,7 @@ pub fn run(opts: ConnectOptions<'_>) -> Result<i32> {
                 certificates: info.peer_certs.iter().map(JsonCert::from).collect(),
             },
         };
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         println!(
             "{}",

@@ -247,7 +247,7 @@ pub fn run(host: &str, port: u16, json: bool, no_color: bool) -> Result<i32> {
                 "detail": f.detail,
             })).collect::<Vec<_>>(),
         });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         // The big grade display
         let grade_color = match grade.chars().next().unwrap_or('F') {

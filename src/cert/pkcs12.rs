@@ -1,5 +1,6 @@
-use anyhow::{anyhow, bail, Result};
-use p12_keystore::{error::Error, Pkcs12Archive};
+use p12_keystore::{error::Error as P12Error, Pkcs12Archive};
+
+use crate::error::{Error, ErrorCode, Result};
 
 /// Certificates (DER, leaf first) and whether a private key is present.
 /// Key bytes are deliberately not kept: no caller needs them.
@@ -21,7 +22,10 @@ pub fn read(data: &[u8], password: &str) -> Result<Contents> {
     }
 
     if archive.certs.is_empty() {
-        bail!("No certificates found in PKCS12 file");
+        return Err(Error::new(
+            ErrorCode::Pkcs12Failed,
+            "No certificates found in PKCS12 file",
+        ));
     }
 
     Ok(Contents {
@@ -35,19 +39,29 @@ pub fn read(data: &[u8], password: &str) -> Result<Contents> {
 }
 
 // Fixed messages only: library errors are never echoed, so no decrypted bytes leak.
-fn describe(err: Error) -> anyhow::Error {
+fn describe(err: P12Error) -> Error {
+    let mut password_problem = false;
     let reason = match err {
-        Error::MacError(_) | Error::Pkcs5Error(_) | Error::UnpadError => {
-            "wrong password or corrupted file (use --password to specify it)"
+        P12Error::MacError(_) | P12Error::Pkcs5Error(_) | P12Error::UnpadError => {
+            password_problem = true;
+            "wrong password or corrupted file"
         }
-        Error::UnsupportedEncryptionScheme | Error::UnsupportedMacAlgorithm => {
+        P12Error::UnsupportedEncryptionScheme | P12Error::UnsupportedMacAlgorithm => {
             "unsupported encryption or MAC algorithm"
         }
-        Error::InvalidParameters => "key derivation parameters are invalid or too expensive",
-        Error::DerError(_) => "not a DER encoded PKCS12 file (BER is not supported)",
+        P12Error::InvalidParameters => "key derivation parameters are invalid or too expensive",
+        P12Error::DerError(_) => "not a DER encoded PKCS12 file (BER is not supported)",
         _ => "invalid or unsupported PKCS12 content",
     };
-    anyhow!("Failed to read PKCS12: {}", reason)
+    let error = Error::new(
+        ErrorCode::Pkcs12Failed,
+        format!("Failed to read PKCS12: {}", reason),
+    );
+    if password_problem {
+        error.with_hint("Check the password. Use --password to specify it.")
+    } else {
+        error
+    }
 }
 
 #[cfg(test)]

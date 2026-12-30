@@ -225,6 +225,16 @@ sslx grade example.com --json | jq '.grade'
 sslx inspect cert.pem --json | jq '.certificates[0].sans'
 ```
 
+### Stable contract
+
+Each output carries `schema_version`, and the [JSON Schemas](schema/) are published per command. Under `--json`, failures are JSON too:
+
+```bash
+sslx inspect missing.pem --json | jq -r '.error.code'   # file_not_found
+```
+
+See [schema/README.md](schema/README.md) for every error code.
+
 ## Exit codes
 
 | Code | Meaning |

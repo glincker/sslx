@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/error.schema.json",
+  "title": "sslx --json failure envelope",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "error"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message",
+        "hint"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "usage",
+            "invalid_argument",
+            "unsupported",
+            "file_not_found",
+            "read_failed",
+            "write_failed",
+            "key_exists",
+            "invalid_input",
+            "pkcs12_failed",
+            "dns_failed",
+            "connect_failed",
+            "timeout",
+            "tls_handshake_failed",
+            "certificate_untrusted",
+            "cert_expired",
+            "cert_not_yet_valid",
+            "untrusted_issuer",
+            "bad_signature",
+            "invalid_chain",
+            "unknown_format",
+            "internal"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/connect.schema.json",
+  "title": "sslx connect --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "host",
+    "port",
+    "tls_version",
+    "cipher_suite",
+    "alpn",
+    "chain"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "host": {
+      "type": "string"
+    },
+    "port": {
+      "type": "integer"
+    },
+    "tls_version": {
+      "type": "string"
+    },
+    "cipher_suite": {
+      "type": "string"
+    },
+    "alpn": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "chain": {
+      "type": "object",
+      "required": [
+        "certificates"
+      ],
+      "properties": {
+        "certificates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/certificate"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "certificate": {
+      "type": "object",
+      "required": [
+        "subject",
+        "issuer",
+        "serial",
+        "not_before",
+        "not_after",
+        "days_remaining",
+        "is_expired",
+        "key_type",
+        "key_bits",
+        "sans",
+        "sha256_fingerprint",
+        "is_ca"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "not_before": {
+          "type": "string"
+        },
+        "not_after": {
+          "type": "string"
+        },
+        "days_remaining": {
+          "type": "integer"
+        },
+        "is_expired": {
+          "type": "boolean"
+        },
+        "key_type": {
+          "type": "string"
+        },
+        "key_bits": {
+          "type": "integer"
+        },
+        "sans": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sha256_fingerprint": {
+          "type": "string"
+        },
+        "is_ca": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

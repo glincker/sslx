@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/glincker/sslx/main/schema/v1/csr.schema.json",
+  "title": "sslx csr --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "csr_path",
+    "key_path",
+    "subject",
+    "sans",
+    "key_type"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "csr_path": {
+      "type": "string"
+    },
+    "key_path": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "sans": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "key_type": {
+      "type": "string"
+    }
+  }
+}

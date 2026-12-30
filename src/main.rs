@@ -1,11 +1,9 @@
 use clap::{CommandFactory, Parser, Subcommand};
 use std::process;
 
-mod cert;
-mod commands;
-mod output;
-
-use output::util::parse_host_port;
+use sslx::error::{ErrorCode, ErrorReport};
+use sslx::output::util::parse_host_port;
+use sslx::{commands, output};
 
 #[derive(Parser)]
 #[command(
@@ -203,10 +201,18 @@ enum Commands {
 }
 
 fn main() {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => usage_error(e),
+    };
+    let json = cli.json;
 
     let exit_code = match run(cli) {
         Ok(code) => code,
+        Err(e) if json => {
+            output::json::print_error(&ErrorReport::from_chain(e.as_ref()));
+            10
+        }
         Err(e) => {
             let use_color = output::colors::should_color();
             if use_color {
@@ -243,6 +249,32 @@ fn main() {
     };
 
     process::exit(exit_code);
+}
+
+/// clap failed before `--json` was parsed, so look for the flag by hand.
+fn usage_error(e: clap::Error) -> ! {
+    let wants_json = std::env::args_os()
+        .skip(1)
+        .take_while(|a| a != "--")
+        .any(|a| a == "--json");
+    // --help and --version are not failures
+    if !wants_json || !e.use_stderr() {
+        e.exit();
+    }
+
+    let rendered = e.render().to_string();
+    let message = if e.kind() == clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
+        "missing command or argument".to_string()
+    } else {
+        let first = rendered.split("\n\n").next().unwrap_or_default();
+        first.trim_start_matches("error: ").trim().to_string()
+    };
+    output::json::print_error(&ErrorReport {
+        code: ErrorCode::Usage,
+        message,
+        hint: ErrorCode::Usage.hint().to_string(),
+    });
+    process::exit(e.exit_code());
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {

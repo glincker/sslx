@@ -1,6 +1,8 @@
 use anyhow::Result;
 
 use crate::cert::tls;
+use crate::error::{ErrorCode, ErrorReport};
+use crate::output::json::Versioned;
 use crate::output::util::parse_host_port;
 use crate::output::{box_chars, colors};
 
@@ -35,35 +37,41 @@ pub fn run(hosts: &[String], json: bool, no_color: bool) -> Result<i32> {
                         days,
                         status,
                         error: None,
+                        failure: None,
                     });
                 }
             }
             Err(e) => {
                 any_critical = true;
+                let report = ErrorReport::from_chain(&e);
+                let failure = Some((report.code, report.hint));
                 results.push(HostExpiry {
                     host: format!("{}:{}", host, port),
                     subject: String::new(),
                     expires: String::new(),
                     days: -1,
                     status: ExpiryStatus::Error,
-                    error: Some(format!("{:#}", e)),
+                    error: Some(format!("{:#}", anyhow::Error::new(e))),
+                    failure,
                 });
             }
         }
     }
 
     if json {
-        let output: Vec<serde_json::Value> = results
+        let output: Vec<_> = results
             .iter()
             .map(|r| {
-                serde_json::json!({
+                Versioned::new(serde_json::json!({
                     "host": r.host,
                     "subject": r.subject,
                     "expires": r.expires,
                     "days_remaining": r.days,
                     "status": format!("{:?}", r.status),
                     "error": r.error,
-                })
+                    "error_code": r.failure.as_ref().map(|(code, _)| code),
+                    "hint": r.failure.as_ref().map(|(_, hint)| hint),
+                }))
             })
             .collect();
         println!("{}", serde_json::to_string_pretty(&output)?);
@@ -158,6 +166,7 @@ struct HostExpiry {
     days: i64,
     status: ExpiryStatus,
     error: Option<String>,
+    failure: Option<(ErrorCode, String)>,
 }
 
 #[derive(Debug)]

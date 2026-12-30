@@ -6,6 +6,11 @@
 - `extract` and `convert` read OpenSSL 3 default PKCS12 files as well as legacy ones, and verify the MAC
 - Added a JSON policy rules engine for CI checks in the library code (not yet exposed in the CLI)
 - RSA key size is now read from the modulus, so weak keys are no longer reported as larger than they are
+- Every `--json` output carries `schema_version`, with JSON Schemas published in `schema/v1`
+- Under `--json`, failures print `{schema_version, error: {code, message, hint}}` on stdout instead of text on stderr, including command line usage errors. Exit codes are unchanged
+- `verify`, `expiry` and `decode` add `error_code` and `hint` to their negative results
+- `decode` recognises CSR files instead of failing to parse them as certificates
+- Library: certificate parsing, TLS, chain and PKCS12 functions return the typed `sslx::error::Error` instead of `anyhow::Error`, and `VerifyResult` has a new `code` field
 
 ## 0.5.0
 - `generate` and `csr` no longer overwrite an existing `key.pem` unless `--force` is given

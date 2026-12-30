@@ -1,7 +1,8 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, SanType};
 use std::path::Path;
 
+use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::colors;
 use crate::output::json::JsonGenerateOutput;
 use crate::output::util::ensure_key_writable;
@@ -30,7 +31,8 @@ pub fn run(
     let mut san_types = Vec::new();
     // Always include CN as SAN
     san_types.push(SanType::DnsName(
-        cn.try_into().context("Invalid CN for SAN")?,
+        cn.try_into()
+            .or_code(ErrorCode::InvalidArgument, || "Invalid CN for SAN")?,
     ));
 
     // Add localhost defaults if CN is localhost
@@ -64,12 +66,15 @@ pub fn run(
         "ec384" | "p384" => KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)?,
         "ed25519" => KeyPair::generate_for(&rcgen::PKCS_ED25519)?,
         other => {
-            anyhow::bail!(
-                "Unsupported key type: '{}'\n\
-                 Supported types: ec256 (default), ec384, ed25519\n\n\
-                 Hint: EC keys are recommended over RSA for modern TLS.",
-                other
-            );
+            anyhow::bail!(Error::new(
+                ErrorCode::InvalidArgument,
+                format!(
+                    "Unsupported key type: '{}'\n\
+                     Supported types: ec256 (default), ec384, ed25519",
+                    other
+                ),
+            )
+            .with_hint("EC keys are recommended over RSA for modern TLS."));
         }
     };
 
@@ -82,10 +87,12 @@ pub fn run(
 
     ensure_key_writable(&key_path, force)?;
 
-    std::fs::write(&cert_path, cert.pem())
-        .with_context(|| format!("Failed to write {}", cert_path.display()))?;
-    std::fs::write(&key_path, key_pair.serialize_pem())
-        .with_context(|| format!("Failed to write {}", key_path.display()))?;
+    std::fs::write(&cert_path, cert.pem()).or_code(ErrorCode::WriteFailed, || {
+        format!("Failed to write {}", cert_path.display())
+    })?;
+    std::fs::write(&key_path, key_pair.serialize_pem()).or_code(ErrorCode::WriteFailed, || {
+        format!("Failed to write {}", key_path.display())
+    })?;
 
     if json {
         let output = JsonGenerateOutput {
@@ -96,7 +103,7 @@ pub fn run(
             days,
             key_type: key_type.to_string(),
         };
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        crate::output::json::print(&output)?;
     } else {
         let check = crate::output::box_chars::CHECK;
 
