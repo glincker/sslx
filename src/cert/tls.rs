@@ -30,15 +30,20 @@ pub fn connect(
         .map_err(|_| anyhow::anyhow!("Invalid server name: {}", sni_name))?;
 
     // Build TLS config
+    let builder = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .context("unsupported TLS protocol versions")?;
     let mut config = if insecure {
-        rustls::ClientConfig::builder()
+        builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(NoVerifier))
             .with_no_client_auth()
     } else {
         let root_store =
             rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        rustls::ClientConfig::builder()
+        builder
             .with_root_certificates(root_store)
             .with_no_client_auth()
     };
