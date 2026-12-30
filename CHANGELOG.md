@@ -2,6 +2,10 @@
 
 ## Unreleased
 - IPv6 addresses now parse correctly: `::1`, `[::1]` and `[::1]:443` work with host commands
+- Added STARTTLS upgrade support for SMTP, IMAP, POP3 and Postgres in the library code (not yet exposed in the CLI)
+- `extract` and `convert` read OpenSSL 3 default PKCS12 files as well as legacy ones, and verify the MAC
+- Added a JSON policy rules engine for CI checks in the library code (not yet exposed in the CLI)
+- RSA key size is now read from the modulus, so weak keys are no longer reported as larger than they are
 
 ## 0.5.0
 - `generate` and `csr` no longer overwrite an existing `key.pem` unless `--force` is given

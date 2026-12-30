@@ -588,16 +588,7 @@ fn extract_key_info(cert: &X509Certificate<'_>) -> (KeyType, u32) {
                 .parsed()
                 .ok()
                 .map(|pk| match pk {
-                    PublicKey::RSA(rsa) => {
-                        let size = rsa.key_size() as u32;
-                        // key_size() returns bytes, convert to bits
-                        // but guard against already-in-bits values
-                        if size > 1024 {
-                            size
-                        } else {
-                            size * 8
-                        }
-                    }
+                    PublicKey::RSA(rsa) => rsa_bits(rsa.modulus),
                     _ => 0,
                 })
                 .unwrap_or(0);
@@ -721,9 +712,27 @@ fn sha256_hex(data: &[u8]) -> String {
 
 // TODO: support PKCS8 encrypted private keys
 
+/// Modulus length in bits, ignoring DER padding zeros.
+fn rsa_bits(modulus: &[u8]) -> u32 {
+    match modulus.iter().position(|&b| b != 0) {
+        Some(i) => (modulus.len() - i) as u32 * 8 - modulus[i].leading_zeros(),
+        None => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_rsa_bits() {
+        let padded = |len: usize| [vec![0u8], vec![0xff; len]].concat();
+        assert_eq!(rsa_bits(&padded(64)), 512);
+        assert_eq!(rsa_bits(&padded(128)), 1024);
+        assert_eq!(rsa_bits(&padded(256)), 2048);
+        assert_eq!(rsa_bits(&[0x7f, 0xff]), 15);
+        assert_eq!(rsa_bits(&[]), 0);
+    }
 
     // ── helpers ──────────────────────────────────────────────────────────────
 

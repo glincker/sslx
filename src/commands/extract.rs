@@ -1,6 +1,7 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use std::path::Path;
 
+use crate::cert::pkcs12;
 use crate::output::util::{der_to_pem, print_status};
 use crate::output::{box_chars, colors};
 
@@ -16,39 +17,11 @@ pub fn run(
     let data = std::fs::read(input).with_context(|| format!("Failed to read: {}", input))?;
     let pass = password.unwrap_or("");
 
-    let p12 =
-        p12::PFX::parse(&data).map_err(|e| anyhow::anyhow!("Failed to parse PKCS12: {:?}", e))?;
-
-    let bags = p12.bags(pass).map_err(|e| {
-        anyhow::anyhow!(
-            "Failed to decrypt PKCS12: {:?}\n\
-             Hint: Check the password. Use --password to specify it.",
-            e
-        )
-    })?;
+    let pkcs12::Contents { certs, has_key } = pkcs12::read(&data, pass)?;
 
     let out = Path::new(out_dir);
     std::fs::create_dir_all(out)
         .with_context(|| format!("Failed to create output directory: {}", out_dir))?;
-
-    let mut certs: Vec<Vec<u8>> = Vec::new();
-    let mut has_key = false;
-
-    for bag in &bags {
-        match &bag.bag {
-            p12::SafeBagKind::CertBag(p12::CertBag::X509(cert_der)) => {
-                certs.push(cert_der.clone());
-            }
-            p12::SafeBagKind::Pkcs8ShroudedKeyBag(_) => {
-                has_key = true;
-            }
-            _ => {}
-        }
-    }
-
-    if certs.is_empty() {
-        bail!("No certificates found in PKCS12 file");
-    }
 
     let mut written_files = Vec::new();
 

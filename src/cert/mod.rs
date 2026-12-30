@@ -1,7 +1,6 @@
 pub mod chain;
 pub mod hostport;
 pub mod parser;
-#[allow(dead_code)]
 pub mod pkcs12;
 #[allow(dead_code)]
 pub mod policy;

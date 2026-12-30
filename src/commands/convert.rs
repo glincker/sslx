@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
+use crate::cert::pkcs12;
 use crate::output::util::{der_to_pem, print_status};
 use crate::output::{box_chars, colors};
 
@@ -148,24 +149,10 @@ fn build_pkcs12(cert_pem: &[u8], key_pem: &[u8], _password: &str) -> Result<Vec<
 }
 
 fn pkcs12_to_pem(data: &[u8], password: &str) -> Result<String> {
-    let p12 =
-        p12::PFX::parse(data).map_err(|e| anyhow::anyhow!("Failed to parse PKCS12: {:?}", e))?;
-
-    let bags = p12
-        .bags(password)
-        .map_err(|e| anyhow::anyhow!("Failed to decrypt PKCS12 (wrong password?): {:?}", e))?;
-
-    let mut pem_output = String::new();
-
-    for bag in &bags {
-        if let p12::SafeBagKind::CertBag(p12::CertBag::X509(cert_der)) = &bag.bag {
-            pem_output.push_str(&der_to_pem(cert_der, "CERTIFICATE"));
-        }
-    }
-
-    if pem_output.is_empty() {
-        bail!("No certificates or keys found in PKCS12 file");
-    }
-
-    Ok(pem_output)
+    let contents = pkcs12::read(data, password)?;
+    Ok(contents
+        .certs
+        .iter()
+        .map(|der| der_to_pem(der, "CERTIFICATE"))
+        .collect())
 }

@@ -163,7 +163,7 @@ No more comparing modulus hashes manually.
 sslx extract bundle.p12 --password mypass --out ./certs
 ```
 
-Writes the leaf cert and intermediates to separate PEM files. It reports whether a private key is present but does not extract it yet. PKCS12 reading currently works with legacy encryption (`openssl pkcs12 -export -legacy`), not the OpenSSL 3 default.
+Writes the leaf cert and intermediates to separate PEM files. It reports whether a private key is present but does not extract it yet. PKCS12 reading handles both the OpenSSL 3 default (AES, SHA-256 MAC) and legacy encryption.
 
 ## Decode anything
 
