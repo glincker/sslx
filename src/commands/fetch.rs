@@ -14,6 +14,7 @@ use serde_json::json;
 
 use crate::cert::guard;
 use crate::cert::parser::{parse_der_cert, sha256_of};
+use crate::cert::tls;
 use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::util::der_to_pem;
 
@@ -105,6 +106,7 @@ fn presented_chain(host: &str, port: u16, timeout: Duration) -> Result<Chain> {
         .ok()
         .and_then(|mut addrs| addrs.next())
         .ok_or_else(|| Error::new(ErrorCode::DnsFailed, "DNS resolution failed"))?;
+    let end = tls::deadline(timeout);
     let tcp = guard::connect(&addr, timeout).map_err(|e| {
         let code = if e.kind() == std::io::ErrorKind::TimedOut {
             ErrorCode::Timeout
@@ -113,13 +115,9 @@ fn presented_chain(host: &str, port: u16, timeout: Duration) -> Result<Chain> {
         };
         Error::new(code, format!("connection refused: {}:{}", host, port)).with_source(e)
     })?;
-    tcp.set_read_timeout(Some(timeout))
-        .and_then(|()| tcp.set_write_timeout(Some(timeout)))
-        .or_code(ErrorCode::ConnectFailed, || "Failed to set socket timeout")?;
-
     let mut conn = rustls::ClientConnection::new(Arc::new(config), server_name)
         .or_code(ErrorCode::Internal, || "Failed to create TLS connection")?;
-    let mut stream = &tcp;
+    let mut stream = tls::Deadline { tcp: &tcp, end };
     while conn.is_handshaking() {
         conn.complete_io(&mut stream).map_err(|e| {
             use std::io::ErrorKind::{TimedOut, WouldBlock};

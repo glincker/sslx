@@ -3,8 +3,8 @@ use rcgen::{CertificateParams, DistinguishedName, KeyPair, SanType};
 use std::path::Path;
 
 use crate::error::{Error, ErrorCode, ResultExt};
-use crate::output::util::ensure_key_writable;
 use crate::output::util::print_status;
+use crate::output::util::{ensure_writable, write_output};
 use crate::output::{box_chars, colors};
 
 pub fn run(
@@ -65,17 +65,14 @@ pub fn run(
     let csr_path = out.join("csr.pem");
     let key_path = out.join("key.pem");
 
-    ensure_key_writable(&key_path, force)?;
+    ensure_writable(&key_path, true, force)?;
+    ensure_writable(&csr_path, false, force)?;
 
     let csr_pem = csr
         .pem()
         .or_code(ErrorCode::Internal, || "Failed to serialize CSR as PEM")?;
-    std::fs::write(&csr_path, csr_pem).or_code(ErrorCode::WriteFailed, || {
-        format!("Failed to write {}", csr_path.display())
-    })?;
-    std::fs::write(&key_path, key_pair.serialize_pem()).or_code(ErrorCode::WriteFailed, || {
-        format!("Failed to write {}", key_path.display())
-    })?;
+    write_output(&csr_path, csr_pem.as_bytes(), false, force)?;
+    write_output(&key_path, key_pair.serialize_pem().as_bytes(), true, force)?;
 
     let all_sans: Vec<String> = std::iter::once(cn.to_string())
         .chain(sans.iter().cloned())

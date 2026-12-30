@@ -3,10 +3,13 @@ use rustls::client::WebPkiServerVerifier;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::RootCertStore;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::cert::guard;
+use crate::cert::hostport::hostname_matches;
 use crate::cert::parser::parse_der_cert;
 use crate::cert::starttls::{self, Protocol};
 use crate::cert::CertInfo;
@@ -49,6 +52,10 @@ impl TlsOptions {
 
     pub fn custom_ca(&self) -> bool {
         self.roots.is_some()
+    }
+
+    pub fn has_client_cert(&self) -> bool {
+        self.client.is_some()
     }
 
     pub fn starttls(&self) -> Option<Protocol> {
@@ -186,6 +193,8 @@ pub fn connect_with(
         .and_then(|mut addrs| addrs.next())
         .ok_or_else(|| Error::new(ErrorCode::DnsFailed, "DNS resolution failed"))?;
     let timeout = Duration::from_secs(timeout_secs);
+    // Started before the dial, so STARTTLS and the handshake share what is left
+    let end = deadline(timeout);
     let tcp = guard::connect(&socket_addr, timeout).map_err(|e| {
         let code = if e.kind() == std::io::ErrorKind::TimedOut {
             ErrorCode::Timeout
@@ -195,11 +204,7 @@ pub fn connect_with(
         Error::new(code, format!("connection refused: {}:{}", host, port)).with_source(e)
     })?;
 
-    tcp.set_read_timeout(Some(timeout))
-        .and_then(|()| tcp.set_write_timeout(Some(timeout)))
-        .or_code(ErrorCode::ConnectFailed, || "Failed to set socket timeout")?;
-
-    let mut tcp_ref = &tcp;
+    let mut tcp_ref = Deadline { tcp: &tcp, end };
     if let Some(protocol) = options.starttls {
         starttls::upgrade(&mut tcp_ref, protocol).map_err(starttls_error)?;
     }
@@ -242,13 +247,7 @@ pub fn connect_with(
         _ => None,
     };
 
-    // Extract peer certificates
-    let peer_certs: Vec<CertInfo> = conn
-        .peer_certificates()
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|cert| parse_der_cert(cert.as_ref()).ok())
-        .collect();
+    let peer_certs = parse_chain(conn.peer_certificates().unwrap_or(&[]))?;
 
     Ok(TlsConnectionInfo {
         host: host.to_string(),
@@ -259,6 +258,68 @@ pub fn connect_with(
         peer_certs,
         trust_error,
     })
+}
+
+pub(crate) fn deadline(timeout: Duration) -> Instant {
+    let now = Instant::now();
+    now.checked_add(timeout)
+        .unwrap_or_else(|| now + Duration::from_secs(u32::MAX.into()))
+}
+
+/// A socket with one time budget for all its reads and writes, so trickled bytes can't extend it.
+pub(crate) struct Deadline<'a> {
+    pub(crate) tcp: &'a TcpStream,
+    pub(crate) end: Instant,
+}
+
+impl Deadline<'_> {
+    fn remaining(&self) -> std::io::Result<Duration> {
+        let left = self.end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "connection deadline exceeded",
+            ));
+        }
+        Ok(left)
+    }
+}
+
+impl Read for Deadline<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.tcp.set_read_timeout(Some(self.remaining()?))?;
+        self.tcp.read(buf)
+    }
+}
+
+impl Write for Deadline<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.tcp.set_write_timeout(Some(self.remaining()?))?;
+        self.tcp.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.tcp.flush()
+    }
+}
+
+/// The leaf must parse, or an intermediate would be reported in its place. Never empty.
+fn parse_chain(certs: &[CertificateDer<'_>]) -> Result<Vec<CertInfo>> {
+    let Some((leaf, rest)) = certs.split_first() else {
+        return Err(Error::new(
+            ErrorCode::TlsHandshakeFailed,
+            "The server presented no certificate",
+        ));
+    };
+    let mut chain = vec![parse_der_cert(leaf.as_ref())?];
+    chain.extend(rest.iter().filter_map(|c| parse_der_cert(c.as_ref()).ok()));
+    Ok(chain)
+}
+
+/// Why the leaf does not cover `host`, if it does not.
+pub fn name_error(leaf: &CertInfo, host: &str) -> Option<String> {
+    let covered = leaf.sans.iter().any(|san| hostname_matches(san, host));
+    (!covered).then(|| format!("certificate does not match host name {host}"))
 }
 
 fn handshake_code(err: &std::io::Error) -> ErrorCode {
@@ -375,6 +436,18 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert.der().clone()).unwrap();
         roots
+    }
+
+    #[test]
+    fn unusable_chain_is_an_error() {
+        assert!(parse_chain(&[]).is_err());
+        let good = rcgen::generate_simple_self_signed(vec!["a.example.com".to_string()]).unwrap();
+        let bad = CertificateDer::from(vec![0u8; 8]);
+        assert!(parse_chain(&[bad.clone(), good.cert.der().clone()]).is_err());
+        assert_eq!(
+            parse_chain(&[good.cert.der().clone(), bad]).unwrap().len(),
+            1
+        );
     }
 
     #[test]

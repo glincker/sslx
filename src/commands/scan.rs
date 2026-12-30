@@ -156,12 +156,15 @@ fn scan_one(target: &str, policy: Option<&Policy>) -> Row {
                 row.violations = policy.evaluate(&info.peer_certs);
             }
             let leaf = info.peer_certs.first();
+            row.trust_error = info
+                .trust_error
+                .or_else(|| leaf.and_then(|c| tls::name_error(c, &host)));
             row.subject = leaf.map(|c| c.subject.clone());
             row.expires = leaf.map(|c| c.not_after.format("%Y-%m-%d"));
             row.days_remaining = leaf.map(|c| c.days_remaining());
             row.status = if leaf.is_some_and(|c| c.is_expired()) {
                 "expired"
-            } else if leaf.is_none() || info.trust_error.is_some() {
+            } else if row.trust_error.is_some() {
                 "untrusted"
             } else if !row.violations.is_empty() {
                 "violations"
@@ -169,7 +172,6 @@ fn scan_one(target: &str, policy: Option<&Policy>) -> Row {
                 "ok"
             };
             row.tls_version = Some(info.tls_version);
-            row.trust_error = info.trust_error;
         }
         Err(e) => {
             let report = ErrorReport::from_chain(&e);
@@ -205,8 +207,6 @@ fn case(row: &Row) -> Case {
     }
     if let Some(reason) = &row.trust_error {
         findings.push(finding("untrusted", reason.clone()));
-    } else if row.status == "untrusted" {
-        findings.push(finding("untrusted", "no certificate received".to_string()));
     }
     findings.extend(row.violations.iter().map(|v| Finding {
         rule: v.code,

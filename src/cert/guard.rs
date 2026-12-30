@@ -80,15 +80,19 @@ fn blocked_v6(ip: Ipv6Addr, block_private: bool) -> bool {
         || ip.is_multicast()
         || first & 0xfe00 == 0xfc00
         || first & 0xffc0 == 0xfec0;
-    first & 0xffc0 == 0xfe80 || METADATA.contains(&ip) || (block_private && internal)
+    // Local-use NAT64 (RFC 8215): where the IPv4 sits depends on the site, so refuse it all
+    let local_nat64 = ip.segments()[..3] == [0x64, 0xff9b, 1];
+    first & 0xffc0 == 0xfe80 || local_nat64 || METADATA.contains(&ip) || (block_private && internal)
 }
 
-/// IPv4 carried in mapped, compatible, NAT64 and 6to4 addresses.
+/// IPv4 carried in mapped, translated, compatible, NAT64 and 6to4 addresses.
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let o = ip.octets();
     let tail = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
     match ip.segments() {
-        [0, 0, 0, 0, 0, 0xffff, ..] | [0x64, 0xff9b, 0, 0, 0, 0, ..] => Some(tail),
+        [0, 0, 0, 0, 0, 0xffff, ..]
+        | [0, 0, 0, 0, 0xffff, 0, ..]
+        | [0x64, 0xff9b, 0, 0, 0, 0, ..] => Some(tail),
         // `::` and `::1` are IPv6 addresses of their own.
         [0, 0, 0, 0, 0, 0, ..] if u32::from(tail) > 1 => Some(tail),
         [0x2002, ..] => Some(Ipv4Addr::new(o[2], o[3], o[4], o[5])),
@@ -98,7 +102,16 @@ fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
 
 #[cfg(test)]
 mod tests {
-    use super::{block_private, child_value};
+    use super::{block_private, blocked, child_value};
+
+    #[test]
+    fn translated_forms_are_blocked() {
+        for ip in ["64:ff9b:1::a9fe:a9fe", "::ffff:0:169.254.169.254"] {
+            assert!(blocked(ip.parse().unwrap(), false), "{ip}");
+        }
+        assert!(blocked("::ffff:0:10.0.0.1".parse().unwrap(), true));
+        assert!(!blocked("::ffff:0:8.8.8.8".parse().unwrap(), true));
+    }
 
     #[test]
     fn guard_values() {

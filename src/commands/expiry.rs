@@ -22,8 +22,13 @@ pub fn run(hosts: &[String], options: &TlsOptions, json: bool, no_color: bool) -
                     // --ca asks for a trust check too. Expiry keeps priority over it
                     let untrusted = info
                         .trust_error
-                        .as_ref()
+                        .clone()
+                        .or_else(|| tls::name_error(leaf, &host))
                         .filter(|_| options.custom_ca() && !leaf.is_expired());
+                    let failure = untrusted.as_ref().map(|_| {
+                        let code = ErrorCode::CertificateUntrusted;
+                        (code, "Check the --ca bundle and the host name.".to_string())
+                    });
                     let status = if untrusted.is_some() {
                         any_critical = true;
                         ExpiryStatus::Error
@@ -44,11 +49,8 @@ pub fn run(hosts: &[String], options: &TlsOptions, json: bool, no_color: bool) -
                         expires: leaf.not_after.format("%Y-%m-%d"),
                         days,
                         status,
-                        error: untrusted.cloned(),
-                        failure: untrusted.map(|_| {
-                            let code = ErrorCode::CertificateUntrusted;
-                            (code, "Check the --ca bundle.".to_string())
-                        }),
+                        error: untrusted,
+                        failure,
                     });
                 }
             }

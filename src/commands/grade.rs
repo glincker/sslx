@@ -7,7 +7,9 @@ use crate::output::{box_chars, colors};
 pub fn run(host: &str, port: u16, options: &TlsOptions, json: bool, no_color: bool) -> Result<i32> {
     let use_color = !no_color && !json && colors::should_color();
 
-    let info = tls::connect_with(host, port, None, None, 10, true, options)?;
+    // A client certificate is only shown to a server that verifies, so no insecure mode then
+    let insecure = !options.has_client_cert();
+    let info = tls::connect_with(host, port, None, None, 10, insecure, options)?;
 
     let mut score = 100i32;
     let mut findings: Vec<Finding> = Vec::new();

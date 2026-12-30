@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::error::{Error, ErrorCode, ResultExt};
 use crate::output::colors;
 use crate::output::json::JsonGenerateOutput;
-use crate::output::util::ensure_key_writable;
+use crate::output::util::{ensure_writable, write_output};
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
@@ -85,14 +85,10 @@ pub fn run(
     let cert_path = out_path.join("cert.pem");
     let key_path = out_path.join("key.pem");
 
-    ensure_key_writable(&key_path, force)?;
-
-    std::fs::write(&cert_path, cert.pem()).or_code(ErrorCode::WriteFailed, || {
-        format!("Failed to write {}", cert_path.display())
-    })?;
-    std::fs::write(&key_path, key_pair.serialize_pem()).or_code(ErrorCode::WriteFailed, || {
-        format!("Failed to write {}", key_path.display())
-    })?;
+    ensure_writable(&key_path, true, force)?;
+    ensure_writable(&cert_path, false, force)?;
+    write_output(&cert_path, cert.pem().as_bytes(), false, force)?;
+    write_output(&key_path, key_pair.serialize_pem().as_bytes(), true, force)?;
 
     if json {
         let output = JsonGenerateOutput {

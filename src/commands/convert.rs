@@ -3,15 +3,17 @@ use std::path::Path;
 
 use crate::cert::pkcs12;
 use crate::error::{Error, ErrorCode, ResultExt};
-use crate::output::util::{der_to_pem, print_status};
+use crate::output::util::{der_to_pem, print_status, write_output};
 use crate::output::{box_chars, colors};
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     input: &str,
     to_format: &str,
     key_path: Option<&str>,
     password: Option<&str>,
     output_path: Option<&str>,
+    force: bool,
     json: bool,
     no_color: bool,
 ) -> Result<i32> {
@@ -29,7 +31,7 @@ pub fn run(
             (der, "der")
         }
         ("der", "pem") => {
-            let pem = der_to_pem(&data, "CERTIFICATE");
+            let pem = der_to_pem(&data, der_label(&data));
             (pem.into_bytes(), "pem")
         }
         ("pem", "pkcs12") | ("pem", "p12") | ("pem", "pfx") => {
@@ -81,9 +83,12 @@ pub fn run(
         format!("{}.{}", stem, out_ext)
     };
 
-    std::fs::write(&out_path, &out_data).or_code(ErrorCode::WriteFailed, || {
-        format!("Failed to write: {}", out_path)
-    })?;
+    // Anything that is not clearly public may hold a key.
+    let private = match from_format.as_str() {
+        "der" => der_label(&data) != "CERTIFICATE",
+        _ => data.windows(11).any(|w| w == b"PRIVATE KEY"),
+    };
+    write_output(Path::new(&out_path), &out_data, private, force)?;
 
     if json {
         let output = serde_json::json!({
@@ -107,6 +112,16 @@ pub fn run(
     }
 
     Ok(0)
+}
+
+fn der_label(der: &[u8]) -> &'static str {
+    use rustls::pki_types::PrivateKeyDer;
+    match PrivateKeyDer::try_from(der) {
+        Ok(PrivateKeyDer::Pkcs1(_)) => "RSA PRIVATE KEY",
+        Ok(PrivateKeyDer::Sec1(_)) => "EC PRIVATE KEY",
+        Ok(_) => "PRIVATE KEY",
+        Err(_) => "CERTIFICATE",
+    }
 }
 
 fn detect_format(data: &[u8], filename: &str) -> String {

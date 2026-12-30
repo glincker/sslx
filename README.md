@@ -119,6 +119,8 @@ Connection to example.com:443
   ╰────────────────────────────────────────────────╯
 ```
 
+With `--insecure` the connection goes ahead and the reason it is not trusted is still shown (`trust_error` under `--json`).
+
 ## CI and containers
 
 A GitHub Action, a Dockerfile and MCP client configuration are described in [docs/integrations.md](docs/integrations.md).
@@ -184,7 +186,9 @@ sslx grade mail.example.com:587 --starttls smtp                          # smtp,
 sslx expiry db.example.com:5432 --starttls postgres --ca ca.pem
 ```
 
-`--ca` replaces the public roots, it does not add to them. With `--starttls`, give the port as `host:port`. `SSLX_STARTTLS_MAX_LINE` (default 4096) and `SSLX_STARTTLS_MAX_LINES` (default 256) bound what the server may send before TLS starts.
+`--ca` replaces the public roots, it does not add to them. With `--starttls`, give the port as `host:port`. `SSLX_STARTTLS_MAX_LINE` (default 4096) and `SSLX_STARTTLS_MAX_LINES` (default 256) bound what the server may send before TLS starts. The timeout covers the whole connection, STARTTLS included.
+
+With `--ca`, `expiry` also checks that the certificate matches the host name. With `--cert` and `--key`, `grade` only grades a server it can verify, so the client certificate never reaches an untrusted one.
 
 ## Policy checks and scanning
 
@@ -197,6 +201,8 @@ sslx explain certificate_untrusted                      # omit the code to list 
 sslx schema check                                       # flags and JSON shape
 ```
 
+`scan` reports a host as `untrusted` if the chain is not trusted or the certificate does not match the host name.
+
 See [docs/integrations.md](docs/integrations.md#policy-files) for the policy format. `SSLX_SCAN_CONCURRENCY` sets the default parallelism (8).
 
 ## MCP server
@@ -206,7 +212,7 @@ See [docs/integrations.md](docs/integrations.md#policy-files) for the policy for
 | Env var | Default | Limit |
 |---|---|---|
 | `SSLX_DIAL_GUARD` | unset | Any command: `metadata` or `private` refuses those addresses when dialling. `mcp` sets it for the commands it runs |
-| `SSLX_MCP_ROOT` | working directory | File arguments must resolve under it |
+| `SSLX_MCP_ROOT` | working directory, unless that is `/`, the home directory or above it | File arguments must resolve under it |
 | `SSLX_MCP_BLOCK_PRIVATE` | off | Also refuse loopback, private and other internal addresses |
 | `SSLX_MCP_TIMEOUT_SECS` | 30 | Time per tool call |
 | `SSLX_MCP_MAX_OUTPUT_BYTES` | 1048576 | Output of a tool call |
@@ -223,7 +229,7 @@ Self-signed cert for local dev in one command:
 sslx generate --cn localhost --san "*.local,127.0.0.1"
 ```
 
-Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384` and `ed25519`. An existing `key.pem` is only overwritten with `--force`.
+Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384` and `ed25519`. Existing files are only overwritten with `--force`, and `key.pem` is readable by its owner only (Unix).
 
 ## Generate a CSR
 
@@ -231,7 +237,7 @@ Creates `cert.pem` and `key.pem` with EC P-256 by default. Also supports `ec384`
 sslx csr --cn example.com --san "*.example.com,api.example.com"
 ```
 
-Creates `csr.pem` and `key.pem`. Submit the CSR to your CA. An existing `key.pem` is only overwritten with `--force`.
+Creates `csr.pem` and `key.pem`. Submit the CSR to your CA. Existing files are only overwritten with `--force`, and `key.pem` is readable by its owner only (Unix).
 
 ## Convert between formats
 
@@ -241,7 +247,7 @@ sslx convert cert.der --to pem           # DER to PEM
 sslx convert bundle.p12 --to pem         # PKCS12 to PEM
 ```
 
-Auto-detects input format.
+Auto-detects input format. An existing output file is only overwritten with `--force`.
 
 ## Check cert+key match
 
@@ -259,7 +265,7 @@ No more comparing modulus hashes manually.
 sslx extract bundle.p12 --password mypass --out ./certs
 ```
 
-Writes the leaf cert and intermediates to separate PEM files. It reports whether a private key is present but does not extract it yet. PKCS12 reading handles both the OpenSSL 3 default (AES, SHA-256 MAC) and legacy encryption.
+Writes the leaf cert and intermediates to separate PEM files, and only overwrites them with `--force`. It reports whether a private key is present but does not extract it yet. PKCS12 reading handles both the OpenSSL 3 default (AES, SHA-256 MAC) and legacy encryption.
 
 ## Decode anything
 

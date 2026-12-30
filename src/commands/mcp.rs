@@ -3,7 +3,7 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::net::ToSocketAddrs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -60,12 +60,27 @@ fn env_or(name: &str, default: u64) -> u64 {
         .unwrap_or(default)
 }
 
-/// A root that is set but unusable must not fall back to a wider one.
+/// A root that is set but unusable must not fall back to a wider one, and an
+/// unset one must not expose the whole disk or the home directory.
 fn root_from_env() -> Option<PathBuf> {
-    let root = std::env::var_os("SSLX_MCP_ROOT")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    root.canonicalize().ok().filter(|p| p.is_dir())
+    let set = std::env::var_os("SSLX_MCP_ROOT").filter(|v| !v.is_empty());
+    let defaulted = set.is_none();
+    let root = set
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+        .canonicalize()
+        .ok()
+        .filter(|p| p.is_dir())?;
+    (!defaulted || !too_broad(&root)).then_some(root)
+}
+
+/// The filesystem root, the home directory, or anything that contains it.
+fn too_broad(root: &Path) -> bool {
+    root.parent().is_none()
+        || ["HOME", "USERPROFILE"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .filter_map(|home| Path::new(&home).canonicalize().ok())
+            .any(|home| home.starts_with(root))
 }
 
 /// Any other value turns the restriction on, so a typo fails closed.
@@ -395,7 +410,7 @@ fn regular_file(path: String, limits: &Limits) -> Result<String> {
     let root = limits
         .root
         .as_ref()
-        .context("SSLX_MCP_ROOT is not a readable directory")?;
+        .context("no usable file root: set SSLX_MCP_ROOT to a project directory")?;
     // One message for missing and outside, so the model cannot probe for files.
     let real = root
         .join(&path)

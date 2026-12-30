@@ -10,7 +10,8 @@
     "tls_version",
     "cipher_suite",
     "alpn",
-    "chain"
+    "chain",
+    "trust_error"
   ],
   "properties": {
     "schema_version": {
@@ -29,6 +30,12 @@
       "type": "string"
     },
     "alpn": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "trust_error": {
       "type": [
         "string",
         "null"

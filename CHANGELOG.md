@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- Security (affects 0.5.0 and earlier): private keys written by `generate`, `csr` and `convert` (from PEM or DER input) were readable by other local users under the usual umask. They are now created with mode 0600 on Unix. Run `chmod 600` on existing keys
+- Security (affects 0.5.0 and earlier): `convert`, `extract`, and the certificate and CSR outputs of `generate` and `csr` overwrote existing files without asking. No command does so now without `--force`, which `convert` and `extract` gain. Scripts that rerun them need the flag
+- Security: with `--force` the file is replaced, not written through, so a symlink is swapped for a regular file and its target is left alone. A dangling symlink is always refused
+- `mcp` refuses file tools when `SSLX_MCP_ROOT` is unset and the working directory is `/`, the home directory or a parent of it
+- Security: `scan`, and `expiry --ca`, now fail a certificate that does not match the host name
+- Security: `grade` with `--cert` and `--key` verifies the server first, so the client certificate is never sent to an untrusted one. It now fails on such a server instead of grading it
+- Security: the address block also refuses `64:ff9b:1::/48` and IPv4-translated (`::ffff:0:a.b.c.d`) forms of blocked addresses
+- `connect --insecure` says what was wrong with the certificate, as a warning in text and `trust_error` under `--json`
+- A server leaf certificate that cannot be parsed, or no certificate at all, is an error instead of being skipped
+- The timeout of `connect`, `grade`, `expiry`, `scan` and `fetch` is one deadline that includes STARTTLS, so a server trickling bytes cannot extend it
 - New `report <scan.json> --out <file.html> [--previous <old.json>]` writes a self-contained HTML fleet report with what changed since an earlier scan
 - New `openssl <args>` prints the `sslx` command for common `openssl` invocations without running anything. Exit code 1 if there is no equivalent
 - New `jwt <token> --key <pem|jwks>` verifies a signature and `exp`/`nbf` (RS256, RS384, RS512, PS256, ES256, ES384, EdDSA). `none` and HMAC are refused. Exit code 1 outside the validity period, 3 if not authentic. `SSLX_JWT_LEEWAY_SECS` allows clock skew

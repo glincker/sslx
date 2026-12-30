@@ -3,13 +3,14 @@ use std::path::Path;
 
 use crate::cert::pkcs12;
 use crate::error::{Error, ErrorCode, ResultExt};
-use crate::output::util::{der_to_pem, print_status};
+use crate::output::util::{der_to_pem, ensure_writable, print_status, write_output};
 use crate::output::{box_chars, colors};
 
 pub fn run(
     input: &str,
     password: Option<&str>,
     out_dir: &str,
+    force: bool,
     json: bool,
     no_color: bool,
 ) -> Result<i32> {
@@ -26,15 +27,21 @@ pub fn run(
         format!("Failed to create output directory: {}", out_dir)
     })?;
 
+    // Check both before writing either.
+    if !certs.is_empty() {
+        ensure_writable(&out.join("cert.pem"), false, force)?;
+    }
+    if certs.len() > 1 {
+        ensure_writable(&out.join("chain.pem"), false, force)?;
+    }
+
     let mut written_files = Vec::new();
 
     // Write leaf cert
     if let Some(cert_der) = certs.first() {
         let cert_pem = der_to_pem(cert_der, "CERTIFICATE");
         let path = out.join("cert.pem");
-        std::fs::write(&path, &cert_pem).or_code(ErrorCode::WriteFailed, || {
-            format!("Failed to write {}", path.display())
-        })?;
+        write_output(&path, cert_pem.as_bytes(), false, force)?;
         written_files.push(("cert.pem".to_string(), "Leaf certificate".to_string()));
     }
 
@@ -45,9 +52,7 @@ pub fn run(
             chain_pem.push_str(&der_to_pem(cert_der, "CERTIFICATE"));
         }
         let path = out.join("chain.pem");
-        std::fs::write(&path, &chain_pem).or_code(ErrorCode::WriteFailed, || {
-            format!("Failed to write {}", path.display())
-        })?;
+        write_output(&path, chain_pem.as_bytes(), false, force)?;
         written_files.push((
             "chain.pem".to_string(),
             format!("{} intermediate certificate(s)", certs.len() - 1),

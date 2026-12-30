@@ -126,7 +126,7 @@ enum Commands {
         #[arg(short, long, default_value = ".")]
         out: String,
 
-        /// Overwrite an existing private key
+        /// Overwrite existing output files, including the private key
         #[arg(long)]
         force: bool,
     },
@@ -151,6 +151,10 @@ enum Commands {
         /// Output file path (auto-generated if omitted)
         #[arg(short, long)]
         out: Option<String>,
+
+        /// Overwrite an existing output file
+        #[arg(long)]
+        force: bool,
     },
 
     /// Check if a certificate and private key match
@@ -175,6 +179,10 @@ enum Commands {
         /// Output directory
         #[arg(short, long, default_value = ".")]
         out: String,
+
+        /// Overwrite existing output files
+        #[arg(long)]
+        force: bool,
     },
 
     /// Generate a Certificate Signing Request (CSR)
@@ -195,7 +203,7 @@ enum Commands {
         #[arg(short, long, default_value = ".")]
         out: String,
 
-        /// Overwrite an existing private key
+        /// Overwrite existing output files, including the private key
         #[arg(long)]
         force: bool,
     },
@@ -495,12 +503,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             key,
             password,
             out,
+            force,
         } => commands::convert::run(
             &input,
             &to,
             key.as_deref(),
             password.as_deref(),
             out.as_deref(),
+            force,
             cli.json,
             cli.no_color,
         ),
@@ -511,7 +521,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             input,
             password,
             out,
-        } => commands::extract::run(&input, password.as_deref(), &out, cli.json, cli.no_color),
+            force,
+        } => commands::extract::run(
+            &input,
+            password.as_deref(),
+            &out,
+            force,
+            cli.json,
+            cli.no_color,
+        ),
         Commands::Csr {
             cn,
             san,
