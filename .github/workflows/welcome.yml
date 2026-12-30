@@ -1,0 +1,28 @@
+name: Welcome
+
+# pull_request_target so fork PRs can get a comment. Never check out or run PR
+# code here: this token can write.
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  welcome:
+    if: github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/first-interaction@v3
+        with:
+          issue_message: |
+            Thanks for opening your first issue. If it is a bug, the command you ran, its output and `sslx --version` help the most.
+
+            Questions go in [Discussions](https://github.com/glincker/sslx/discussions/categories/q-a). Security problems should not be public: please [report them privately](https://github.com/glincker/sslx/security/advisories/new).
+          pr_message: |
+            Thanks for your first pull request. Please check that `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass. See [CONTRIBUTING.md](https://github.com/glincker/sslx/blob/main/CONTRIBUTING.md).

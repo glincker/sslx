@@ -1,23 +1,29 @@
 name: Auto-merge Dependabot
 
+# Needs "Allow auto-merge" and required status checks on main. Without
+# required checks, `--auto` would merge before CI finishes.
 on:
   pull_request:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   automerge:
-    if: github.actor == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'glincker/sslx'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - name: Auto-merge minor and patch updates
+      - name: Read update metadata
         uses: dependabot/fetch-metadata@v3
         id: metadata
 
-      - name: Approve and merge
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+      # Actions updates change workflow code, so those stay a manual merge.
+      - name: Enable auto-merge for cargo minor and patch updates
+        if: >-
+          steps.metadata.outputs.package-ecosystem == 'cargo' &&
+          steps.metadata.outputs.update-type != 'version-update:semver-major'
         run: gh pr merge "$PR_URL" --auto --squash
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

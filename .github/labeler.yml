@@ -1,0 +1,15 @@
+docs:
+  - changed-files:
+      - any-glob-to-any-file: ['**/*.md', 'demo.tape', 'demo.gif']
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**']
+tls:
+  - changed-files:
+      - any-glob-to-any-file: ['src/cert/tls.rs', 'src/commands/connect.rs', 'src/commands/grade.rs', 'src/commands/expiry.rs']
+cert-parsing:
+  - changed-files:
+      - any-glob-to-any-file: ['src/cert/parser.rs', 'src/cert/chain.rs', 'src/cert/mod.rs']
+output:
+  - changed-files:
+      - any-glob-to-any-file: ['src/output/**']
