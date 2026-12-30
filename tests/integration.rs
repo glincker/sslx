@@ -506,3 +506,23 @@ fn test_decode_stdin_pem_cert() {
         "subject should appear"
     );
 }
+
+#[test]
+fn test_decode_cert_json_is_valid_json() {
+    let dir = tempfile::tempdir().expect("failed to create temp dir");
+    sslx()
+        .args(["generate", "--cn", "decodejson.test", "--out"])
+        .arg(dir.path())
+        .output()
+        .expect("failed to generate");
+
+    let output = sslx()
+        .arg("decode")
+        .arg(dir.path().join("cert.pem"))
+        .arg("--json")
+        .output()
+        .expect("failed to decode");
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("stdout should be valid JSON");
+    assert_eq!(json["certificates"][0]["subject"], "CN=decodejson.test");
+}

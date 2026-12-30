@@ -95,10 +95,13 @@ fn decode_as_cert(
     use_color: bool,
     label: &str,
 ) -> Result<i32> {
-    if use_color {
-        println!("\n  {}Detected:{} {}\n", colors::BOLD, colors::RESET, label,);
-    } else {
-        println!("\n  Detected: {}\n", label);
+    // Keep stdout valid JSON when --json is set
+    if !json {
+        if use_color {
+            println!("\n  {}Detected:{} {}\n", colors::BOLD, colors::RESET, label,);
+        } else {
+            println!("\n  Detected: {}\n", label);
+        }
     }
     let certs = crate::cert::parser::parse_cert_data_from(data, source)?;
     crate::commands::inspect::run_certs(&certs, json, no_color)
