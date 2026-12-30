@@ -1,0 +1,11 @@
+{
+  "min_days_remaining": 14,
+  "allowed_keys": [
+    { "type": "rsa", "min_bits": 2048 },
+    { "type": "ecdsa", "min_bits": 256 },
+    { "type": "ed25519" }
+  ],
+  "forbid_self_signed": true,
+  "required_san_patterns": ["*.example.com"],
+  "max_validity_days": 398
+}

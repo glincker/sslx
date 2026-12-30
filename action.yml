@@ -1,0 +1,108 @@
+name: sslx
+description: Install a checksum-verified sslx binary and optionally run it
+branding:
+  icon: lock
+  color: blue
+
+inputs:
+  version:
+    description: Release to install, such as 0.5.0, or latest
+    default: latest
+  args:
+    description: Arguments for sslx, one per line. Empty installs only.
+    default: ''
+  sha256:
+    description: Optional expected SHA-256 of the binary, checked in addition to SHA256SUMS
+    default: ''
+  working-directory:
+    description: Directory to run sslx in
+    default: '.'
+
+outputs:
+  path:
+    description: Path of the installed binary
+    value: ${{ steps.install.outputs.path }}
+  version:
+    description: Installed release tag
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install sslx
+      id: install
+      shell: bash
+      env:
+        SSLX_VERSION: ${{ inputs.version }}
+        SSLX_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        repo=https://github.com/glincker/sslx
+        fetch() { curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$@"; }
+
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64) asset=sslx-linux-x86_64 ;;
+          Linux/ARM64) asset=sslx-linux-aarch64 ;;
+          macOS/X64) asset=sslx-macos-x86_64 ;;
+          macOS/ARM64) asset=sslx-macos-aarch64 ;;
+          Windows/X64) asset=sslx-windows-x86_64.exe ;;
+          *) echo "::error::no sslx binary for this runner"; exit 1 ;;
+        esac
+
+        # Resolve latest once so the binary and checksums come from one release.
+        tag="$SSLX_VERSION"
+        if [ "$tag" = latest ]; then
+          url=$(fetch -o /dev/null -w '%{url_effective}' "$repo/releases/latest")
+          tag="${url##*/}"
+        fi
+        tag="v${tag#v}"
+        if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+          echo "::error::invalid sslx version"
+          exit 1
+        fi
+
+        dir=$(mktemp -d "$RUNNER_TEMP/sslx.XXXXXX")
+        fetch -o "$dir/$asset" "$repo/releases/download/$tag/$asset"
+        fetch -o "$dir/SHA256SUMS" "$repo/releases/download/$tag/SHA256SUMS"
+
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum < "$dir/$asset")
+        else
+          actual=$(shasum -a 256 < "$dir/$asset")
+        fi
+        actual="${actual%% *}"
+        expected=$(tr -d '\r' < "$dir/SHA256SUMS" | awk -v n="$asset" '$2 == n || $2 == "*" n { print $1 }')
+        if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+          echo "::error::checksum mismatch or missing entry for $asset"
+          exit 1
+        fi
+        if [ -n "$SSLX_SHA256" ] && [ "$actual" != "$SSLX_SHA256" ]; then
+          echo "::error::$asset does not match the sha256 input"
+          exit 1
+        fi
+
+        bin=sslx
+        [ "$RUNNER_OS" = Windows ] && bin=sslx.exe
+        mv "$dir/$asset" "$dir/$bin"
+        chmod +x "$dir/$bin"
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "path=$dir/$bin" >> "$GITHUB_OUTPUT"
+        echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+    - name: Run sslx
+      if: inputs.args != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SSLX_BIN: ${{ steps.install.outputs.path }}
+        SSLX_ARGS: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+        # One argument per line: no word splitting, globbing or evaluation.
+        argv=()
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="${line%$'\r'}"
+          if [ -n "$line" ]; then argv+=("$line"); fi
+        done <<< "$SSLX_ARGS"
+        if [ "${#argv[@]}" -eq 0 ]; then exit 0; fi
+        "$SSLX_BIN" "${argv[@]}"

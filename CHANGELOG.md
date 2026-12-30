@@ -8,6 +8,8 @@
 - `extract` and `convert` read OpenSSL 3 default PKCS12 files as well as legacy ones, and verify the MAC
 - New `check <files> --policy <file>` tests certificate files against a JSON policy, exit code 1 on violations
 - New `scan <hosts> [--from file] [--policy file]` checks many hosts in parallel (`--concurrency` or `SSLX_SCAN_CONCURRENCY`, default 8), exit code 1 if any host is not ok
+- Added a GitHub Action that installs a checksum-verified release binary, a non-root Dockerfile, and examples (see `docs/integrations.md`)
+- New `mcp` runs a read-only Model Context Protocol server over stdio with `inspect`, `verify`, `connect`, `grade` and `expiry` tools
 - New `explain [code]` describes error and policy codes, and `schema [command]` describes commands, flags and JSON output shapes
 - RSA key size is now read from the modulus, so weak keys are no longer reported as larger than they are
 - Every `--json` output carries `schema_version`, with JSON Schemas published in `schema/v1`

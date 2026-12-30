@@ -119,6 +119,10 @@ Connection to example.com:443
   ╰────────────────────────────────────────────────╯
 ```
 
+## CI and containers
+
+A GitHub Action, a Dockerfile and MCP client configuration are described in [docs/integrations.md](docs/integrations.md).
+
 ## Private CAs, mutual TLS and STARTTLS
 
 ```bash
@@ -141,6 +145,19 @@ sslx schema check                                       # flags and JSON shape
 ```
 
 See [docs/integrations.md](docs/integrations.md#policy-files) for the policy format. `SSLX_SCAN_CONCURRENCY` sets the default parallelism (8).
+
+## MCP server
+
+`sslx mcp` serves the Model Context Protocol over stdio, with read-only `inspect`, `verify`, `connect`, `grade` and `expiry` tools. See [docs/integrations.md](docs/integrations.md#mcp) for client setup.
+
+| Env var | Default | Limit |
+|---|---|---|
+| `SSLX_MCP_TIMEOUT_SECS` | 30 | Time per tool call |
+| `SSLX_MCP_MAX_OUTPUT_BYTES` | 1048576 | Output of a tool call |
+| `SSLX_MCP_MAX_REQUEST_BYTES` | 1048576 | Size of one request |
+| `SSLX_MCP_MAX_FILE_BYTES` | 10485760 | Size of a certificate file |
+| `SSLX_MCP_MAX_HOSTS` | 20 | Hosts in one `expiry` call |
+| `SSLX_MCP_MAX_ARG_BYTES` | 4096 | Length of one argument |
 
 ## Generate certs
 
