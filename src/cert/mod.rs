@@ -25,16 +25,12 @@ pub struct CertInfo {
 
 impl CertInfo {
     pub fn days_remaining(&self) -> i64 {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-        let expiry = self.not_after.timestamp;
-        (expiry - now) / 86400
+        (self.not_after.timestamp - unix_now()) / 86400
     }
 
     pub fn is_expired(&self) -> bool {
-        self.days_remaining() < 0
+        // Compare timestamps: days_remaining() truncates to 0 on the first day after expiry
+        self.not_after.timestamp < unix_now()
     }
 
     pub fn key_description(&self) -> String {
@@ -45,6 +41,13 @@ impl CertInfo {
             KeyType::Unknown(name) => format!("{} ({} bit)", name, self.key_bits),
         }
     }
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
 }
 
 pub struct VerboseCert {
@@ -159,6 +162,36 @@ pub(crate) fn days_to_ymd(days: i32) -> (i32, u8, u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── CertInfo::is_expired ──────────────────────────────────────────────────
+
+    fn cert_expiring_in(secs: i64) -> CertInfo {
+        let now = unix_now();
+        CertInfo {
+            subject: "CN=test".to_string(),
+            issuer: "CN=test".to_string(),
+            serial_hex: "01".to_string(),
+            not_before: CertTime::from_timestamp(now - 30 * 86400),
+            not_after: CertTime::from_timestamp(now + secs),
+            key_type: KeyType::Ed25519,
+            key_bits: 256,
+            sans: vec![],
+            sha256_fingerprint: String::new(),
+            public_key_sha256: String::new(),
+            is_ca: false,
+            version: 2,
+        }
+    }
+
+    #[test]
+    fn test_is_expired_within_first_day() {
+        assert!(cert_expiring_in(-3600).is_expired());
+    }
+
+    #[test]
+    fn test_is_not_expired_on_last_day() {
+        assert!(!cert_expiring_in(3600).is_expired());
+    }
 
     // ── days_to_ymd ───────────────────────────────────────────────────────────
 
